@@ -158,6 +158,7 @@ function toast(text) {
   toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3300);
 }
 function celebrate() {
+  spritzScene.cheers();
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
     confetti({
       particleCount: 92,
@@ -179,6 +180,7 @@ function render() {
  ${btn('news', ico('Bell', 22) + (g.unread ? '<i></i>' : ''), 'bell', 'Benachrichtigungen')}
  ${btn('person:0', portrait(db.me.pic, 40), 'profile', 'Mein Profil – ' + db.me.name)}</div></div>`;
   $('main').innerHTML = [overview, neighbours, stats][page]();
+  spritzScene.mount($('.hero'));
   $('nav .current').setAttribute('aria-current', 'page');
   document
     .querySelectorAll('.segments button')

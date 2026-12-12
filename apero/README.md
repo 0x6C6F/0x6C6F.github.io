@@ -18,3 +18,9 @@ Lokale, deutschsprachige Demo für ein Quartier. Die Profile und historischen Tr
 Alle Änderungen liegen ausschliesslich im lokalen Browserspeicher des jeweiligen Ursprungs. Ein anderer Browser oder eine andere Domain hat eigene Daten. Es gibt keinen Server für Profile, keine Push-Nachrichten und keine Synchronisation zwischen Geräten. Nutze Beispieldaten und trage keine vertraulichen Informationen ein.
 
 Der Ordner lässt sich unverändert unter `/apero/` einer statischen GitHub-Pages-Website ablegen. Es ist kein Build erforderlich. Die Lizenzen der eingebundenen Bibliotheken und Schriften stehen in `assets/Lizenzen.txt`.
+
+## Interaktives Panorama
+
+Bewege die Maus über die Szene oder ziehe auf einem Touchscreen horizontal über die Gläser. Ein Klick, ein Tippen oder der Knopf **Anstossen** hebt die beiden Gläser. Mit Tab und der Eingabetaste kannst du dieselbe Animation starten.
+
+Die Szene wird in `scene.js` und `assets/spritz.js` in WebGL 2 gerendert. Der Fragment-Shader berechnet die Gläser, die Eiswürfel, die Flüssigkeit und die Orangenscheiben pro Bild. Für das Seepanorama und die Orangenscheiben verwendet er KI-generierte Texturen. Ohne Grafikbeschleunigung und bei sehr niedriger Bildrate kommen 25 Ansichten und 16 Phasen des Anstossens aus demselben Shader zum Einsatz. Die Browser-Einstellung für reduzierte Bewegung deaktiviert die automatische Bewegung und die Funken.
