@@ -1643,7 +1643,7 @@ dialog input {
   position: absolute;
   inset: 0 0 0 auto;
   width: 65%;
-  background: url(assets/poster.webp) center/cover;
+  background: url(assets/poster.webp?v=3) center/cover;
   mask-image: linear-gradient(90deg, transparent, #000 25%);
   isolation: isolate;
 }
@@ -1684,8 +1684,8 @@ dialog input {
 }
 .sparkles {
   position: absolute;
-  left: 52%;
-  top: 31%;
+  left: 52.2%;
+  top: 24%;
   pointer-events: none;
 }
 .sparkles i {
@@ -1693,14 +1693,19 @@ dialog input {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #fffbed;
-  box-shadow: 0 0 8px 2px #ffb322;
+  background: radial-gradient(
+    circle at 28% 26%,
+    #fff 4%,
+    #fff7c7ed 14%,
+    #fbab423a 43%,
+    #ae42125c 63%,
+    #fffcde 81%
+  );
+  box-shadow: 0 0 4px 1px #fff2bd7a;
 }
-.sparkles i:nth-child(3n) {
-  width: 16px;
-  height: 16px;
-  clip-path: polygon(50% 0, 60% 39%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
-  background: white;
+.sparkles i:nth-child(5n) {
+  background: #fff;
+  box-shadow: 0 0 6px 2px #ffdd85;
 }
 @media (max-width: 1040px) {
   .hero {

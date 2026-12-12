@@ -1,6 +1,7 @@
 const spritzScene = (() => {
   const box = document.createElement('div'),
     canvas = document.createElement('canvas');
+  const frameCounts = [35, 20];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   box.className = 'scene';
   box.innerHTML =
@@ -53,26 +54,36 @@ const spritzScene = (() => {
         previousFrame = -1;
         run();
       };
-      img.src = 'assets/' + (i ? 'toast' : 'orbit') + '.webp';
+      img.src = 'assets/' + (i ? 'toast' : 'orbit') + '.webp?v=3';
     });
     run();
   }
+  // A glass accelerates into contact, then bounces back before settling.
+  function toastPhase(age) {
+    if (age <= 0) return 0;
+    if (age < 0.36) return 1 - Math.cos(((Math.PI / 2) * age) / 0.36);
+    if (age < 0.415) return 1;
+    const t = (age - 0.415) / 0.71;
+    if (t >= 1) return 0;
+    return (1 - t) ** 2 * (0.93 + 0.07 * Math.cos(13 * t));
+  }
   function previewFrames(a) {
     const direction = clamp(x - 0.14 * y);
-    const idle = reduce.matches ? 0 : Math.sin(time * 1.22) * 0.14;
-    const base = 12 + 12 * clamp(direction + idle * (1 - Math.abs(direction)));
-    const away = a < 0.26 ? Math.max(0, 1 - a / 0.26) : Math.min(1, Math.max(0, (a - 1.01) * 3.4));
-    const contact = a >= 0.26 && a <= 1.01;
-    const phase = contact ? Math.sin((Math.PI * (a - 0.26)) / 0.75) : 0;
-    const sheet = contact ? 1 : 0;
+    const idle = reduce.matches ? 0 : Math.sin(time * 1.03) * 0.122;
+    const middle = (frameCounts[0] - 1) / 2;
+    const offset = middle * clamp(direction + idle * (1 - Math.abs(direction)));
+    const back = Math.min(1, Math.max(0, (a - 1.325) / 0.36));
+    const away = a < 0.2 ? Math.cos(((a / 0.2) * Math.PI) / 2) ** 2 : back * back * (3 - 2 * back);
+    const phase = toastPhase(a - 0.2);
+    const sheet = phase > 0 ? 1 : 0;
     const img = atlas[sheet],
-      cols = contact ? 4 : 5;
-    if (!img.naturalWidth) return;
-    const pct = contact ? 15 * phase : 12 + (base - 12) * away;
+      cols = sheet ? 4 : 5;
+    if (!img.complete || !img.naturalWidth) return;
+    const pct = sheet ? (frameCounts[1] - 1) * phase : middle + offset * away;
     const blend = Math.round(pct * 12) / 12;
     const idx = Math.floor(blend);
-    if (previousFrame === blend + sheet * 25) return;
-    previousFrame = blend + sheet * 25;
+    if (previousFrame === blend + sheet * frameCounts[0]) return;
+    previousFrame = blend + sheet * frameCounts[0];
     ctx.drawImage(img, (idx % cols) * 768, Math.floor(idx / cols) * 384, 768, 384, 0, 0, 768, 384);
     if (blend > idx) {
       ctx.globalAlpha = blend - idx;
@@ -111,6 +122,7 @@ const spritzScene = (() => {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.uniform1i(gl.getUniformLocation(program, name), i);
   }
@@ -140,16 +152,20 @@ const spritzScene = (() => {
     gl.useProgram(program);
     for (const k of ['size', 'tilt', 'seconds', 'toast', 'wave', 'lift'])
       uni[k] = gl.getUniformLocation(program, k);
-    await Promise.all([texture('lugano', 0, 'lake'), texture('orange', 1, 'fruit')]);
+    await Promise.all([
+      texture('lugano', 0, 'lake'),
+      texture('orange', 1, 'fruit'),
+      texture('spritz-ice', 2, 'liqueur'),
+    ]);
     ready = true;
     resize();
   }
   function resize() {
     if (!ready || !box.clientWidth) return;
     const ratio = Math.min(
-      slow ? 1 : 1.9,
+      slow ? 1 : 2.25,
       (slow ? 730 : 1600) / box.clientWidth,
-      Math.max(1.4, devicePixelRatio),
+      Math.max(1.65, devicePixelRatio),
     );
     canvas.width = Math.round(box.clientWidth * ratio);
     canvas.height = Math.round(box.clientHeight * ratio);
@@ -183,11 +199,8 @@ const spritzScene = (() => {
     last = now;
     time += dt;
     const a = time - lastClink;
-    const toast =
-      a < 0.37
-        ? 1 - Math.cos((a / 0.37) * 1.571)
-        : Math.exp(-2.6 * (a - 0.37)) * (0.94 + 0.06 * Math.cos(16 * (a - 0.37)));
-    if (!fired && a >= (atlas ? 0.63 : 0.37)) {
+    const toast = toastPhase(a);
+    if (!fired && a >= (atlas ? 0.56 : 0.36)) {
       burst();
       fired = true;
     }
@@ -199,11 +212,11 @@ const spritzScene = (() => {
     x += (targetX - x) * response + vx * dt * 6;
     y += (targetY - y) * response + vy * dt * 6;
     const wave =
-      (a > 0.32 ? Math.sin(14 * (a - 0.32)) * Math.exp(-2.75 * (a - 0.32)) : 0) + clamp(vx * 1.3) * 0.75;
+      (a > 0.36 ? Math.sin(14 * (a - 0.36)) * Math.exp(-2.75 * (a - 0.36)) : 0) + clamp(vx * 1.3) * 0.75;
     if (atlas) previewFrames(a);
     else if (ready) {
-      gl.uniform2f(uni.tilt, x + (reduce.matches ? 0 : 0.105 * Math.sin(time * 0.65)), y);
-      gl.uniform1f(uni.seconds, reduce.matches ? 0 : time);
+      gl.uniform2f(uni.tilt, clamp(x + (reduce.matches ? 0 : 0.105 * Math.sin(time * 0.65))), clamp(y));
+      gl.uniform1f(uni.seconds, reduce.matches ? 0.36 : time + 0.36);
       gl.uniform1f(uni.toast, toast);
       gl.uniform1f(uni.wave, wave);
       draggingLift += ((pointer !== null ? 1 : 0) - draggingLift) * response;
@@ -218,30 +231,31 @@ const spritzScene = (() => {
   }
   function burst() {
     if (reduce.matches) return;
-    for (let i = 0; i < 23; i++) {
+    const height = box.clientHeight;
+    for (let i = 0; i < 19; i++) {
       const node = document.createElement('i');
+      const speed = 0.13 + 0.2 * Math.random();
+      const angle = ((i + 0.5) / 19) * Math.PI * 0.76 + Math.PI * 0.12;
+      const vx = Math.cos(angle) * speed;
+      const vy = Math.sin(angle) * speed;
+      const radius = (0.006 + 0.012 * Math.random()) * height;
+      node.style.width = node.style.height = radius + 'px';
       sparks.append(node);
-      const angle = ((i + 0.5) * Math.PI) / 23,
-        r = (0.3 + Math.random() * 0.7) * box.clientHeight * 0.35;
-      const endX = Math.cos(angle) * r,
-        endY = -Math.sin(angle) * r;
-      const animation = node.animate(
-        [
-          { transform: 'translate(0,0) scale(0)', opacity: 1 },
-          {
-            transform: 'translate(' + endX * 0.77 + 'px,' + endY + 'px) scale(1)',
-            opacity: 1,
-            offset: 0.53,
-          },
-          { transform: 'translate(' + endX + 'px,' + (endY + 28) + 'px) scale(.25)', opacity: 0 },
-        ],
-        { duration: 420 + Math.random() * 510, easing: 'ease-out' },
-      );
+      const positions = Array.from({ length: 13 }, (_, n) => {
+        const t = n / 12;
+        const x = 2.04 * vx * t * height;
+        const y = (1.05 * t * t - 3.1 * vy * t) * height;
+        return {
+          transform: 'translate(' + x + 'px,' + y + 'px)',
+          opacity: Math.min(t * 14, 0.98, Math.max(0, 2.5 - 3.6 * t)),
+        };
+      });
+      const animation = node.animate(positions, { duration: 760 + Math.random() * 170 });
       animation.onfinish = () => node.remove();
     }
   }
   function cheers() {
-    if (!hero || time - lastClink < 0.42) return;
+    if (!hero || time - lastClink < 0.64) return;
     lastClink = time;
     fired = false;
     run();
