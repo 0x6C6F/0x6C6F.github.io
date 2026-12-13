@@ -1,0 +1,43 @@
+name: Supabase wach halten
+
+# Supabase pausiert Gratis-Projekte nach rund einer Woche ohne Zugriffe; die
+# Seite zeigt dann nur noch das Standard-Wochenmuster. Dieser tägliche Abruf
+# zählt als Zugriff. Antwortet die Datenbank nicht, schlägt der Lauf fehl und
+# GitHub verschickt eine Benachrichtigung.
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: https://mneoqfxgfuuhsisuhigv.supabase.co
+      # Öffentlicher Client-Key, derselbe wie in index.html (per RLS abgesichert).
+      SUPABASE_KEY: sb_publishable_eeYLsNyNIw6xZCqmkJHWtw_a3baFWYe
+    steps:
+      - name: Datenbank abfragen
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 20 --retry-all-errors --max-time 30 \
+            -H "apikey: $SUPABASE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_KEY" \
+            "$SUPABASE_URL/rest/v1/meta?select=key&limit=1"
+
+      # GitHub schaltet Zeitpläne nach 60 Tagen ohne Aktivität im Repository
+      # ab; das erneute Aktivieren setzt diese Frist zurück.
+      - name: Zeitplan aktiv halten
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/supabase-keepalive.yml/enable"

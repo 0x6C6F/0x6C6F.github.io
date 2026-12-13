@@ -78,6 +78,10 @@ h1{font-size:17px;font-weight:500;margin:0 0 14px}
 .buildver{margin-top:6px;font-size:10px;color:var(--text-muted)}
 .updatebar{position:fixed;left:0;right:0;bottom:0;background:var(--text-primary);color:var(--bg);padding:10px 16px;padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px));text-align:center;font-size:13px;z-index:50;display:flex;gap:10px;align-items:center;justify-content:center}
 .updatebar.hidden{display:none}
+.dbwarn{margin:0 0 14px;padding:10px 12px;border-radius:8px;background:var(--bg-tint-crimson);color:var(--text-tint-crimson);font-size:13px;line-height:1.4;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.dbwarn.hidden{display:none}
+.dbwarn button{background:var(--text-tint-crimson);color:var(--bg-tint-crimson);border:none;border-radius:6px;padding:6px 10px;font-size:12px;font-family:inherit;cursor:pointer}
+.dbwarn button:disabled{opacity:.6;cursor:default}
 .updatebar button{background:var(--bg);color:var(--text-primary);border:none;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
 
 /* Schnelleintrag / PIN */
@@ -123,6 +127,7 @@ h1{font-size:17px;font-weight:500;margin:0 0 14px}
 <main>
 <h1>Betreuung Paula</h1>
 <div class="meta" id="meta">Lädt…</div>
+<div class="dbwarn hidden" id="dbwarn" role="alert"><span>Datenbank nicht erreichbar – angezeigt wird nur das Standard-Wochenmuster. Gespeicherte Einträge fehlen, Änderungen können gerade nicht gespeichert werden.</span><button type="button" id="dbRetry">Erneut versuchen</button></div>
 <div class="hd"><div></div><div class="h">Mo</div><div class="h">Di</div><div class="h">Mi</div><div class="h">Do</div><div class="h">Fr</div></div>
 <div id="weeks"></div>
 <div class="lg">
@@ -307,7 +312,7 @@ h1{font-size:17px;font-weight:500;margin:0 0 14px}
 // Der PIN selbst liegt nicht mehr im Code, sondern in einer gesperrten
 // Supabase-Tabelle; geprüft wird er über die RPC-Funktion verify_pin(),
 // die nur wahr/falsch zurückgibt.
-const BUILD_VERSION = 16; // bei jeder Code-Änderung hochzählen (unabhängig von Dateninhalten)
+const BUILD_VERSION = 17; // bei jeder Code-Änderung hochzählen (unabhängig von Dateninhalten)
 const SUPABASE_URL = 'https://mneoqfxgfuuhsisuhigv.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_eeYLsNyNIw6xZCqmkJHWtw_a3baFWYe'; // öffentlicher Client-Key, per RLS abgesichert
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -487,13 +492,40 @@ window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer
 let midnightTimer = setInterval(() => { hidePast(); }, 5 * 60 * 1000);
 
 /* ============================ DB-Anbindung (Supabase) ====================== */
+// Schlägt das Laden fehl (z.B. Supabase-Projekt pausiert), wird das nicht mehr
+// stillschweigend übergangen: ein Hinweis erscheint, und bis die Datenbank
+// wieder antwortet, wird jede Minute neu versucht.
+const DB_UNREACHABLE = 'Datenbank nicht erreichbar. Bitte später nochmals versuchen.';
+const dbFailed = { entries: false, days: false };
+let dbRetryTimer = null;
+function isNetworkError(error) { return /failed to fetch|networkerror|load failed/i.test((error && error.message) || ''); }
+function saveErrorText(error) { return isNetworkError(error) ? DB_UNREACHABLE : 'Fehler beim Speichern: ' + error.message; }
+function setDbFailed(key, failed) {
+  dbFailed[key] = failed;
+  const down = dbFailed.entries || dbFailed.days;
+  document.getElementById('dbwarn').classList.toggle('hidden', !down);
+  if (down && !dbRetryTimer) dbRetryTimer = setInterval(reloadData, 60 * 1000);
+  if (!down && dbRetryTimer) { clearInterval(dbRetryTimer); dbRetryTimer = null; }
+}
+async function query(builder) {
+  try { return await builder; } catch (e) { return { data: null, error: { message: String(e) } }; }
+}
+// Die Supabase-Bibliothek wiederholt fehlgeschlagene Abfragen selbst einige
+// Sekunden lang; der Hinweis erscheint deshalb schon nach 3 s ohne Antwort.
+async function loadTable(key) {
+  const slow = setTimeout(() => setDbFailed(key, true), 3000);
+  const res = await query(sb.from(key).select('*'));
+  clearTimeout(slow);
+  setDbFailed(key, !!res.error);
+  return res;
+}
 async function loadEntries() {
-  const { data, error } = await sb.from('entries').select('*');
+  const { data, error } = await loadTable('entries');
   if (!error) ENTRIES = data || [];
   render();
 }
 async function loadDays() {
-  const { data, error } = await sb.from('days').select('*');
+  const { data, error } = await loadTable('days');
   if (!error) {
     const map = {};
     (data || []).forEach(d => { map[d.id] = d; });
@@ -501,6 +533,12 @@ async function loadDays() {
   }
   render();
 }
+function reloadData() { return Promise.all([loadEntries(), loadDays()]); }
+document.getElementById('dbRetry').addEventListener('click', async (ev) => {
+  ev.target.disabled = true;
+  await reloadData();
+  ev.target.disabled = false;
+});
 // Zeigt einen Hinweis, sobald eine neu publizierte Version verfügbar ist
 // (meta.build_version wird bei jedem Publish von Claude passend zu
 // BUILD_VERSION aktualisiert), und lädt nach kurzer Frist automatisch neu.
@@ -551,8 +589,9 @@ document.getElementById('pinOk').addEventListener('click', async () => {
   const v = document.getElementById('pinInput').value.trim();
   const btn = document.getElementById('pinOk');
   btn.disabled = true;
-  const { data, error } = await sb.rpc('verify_pin', { candidate: v });
+  const { data, error } = await query(sb.rpc('verify_pin', { candidate: v }));
   btn.disabled = false;
+  document.getElementById('pinErr').textContent = error ? DB_UNREACHABLE : 'Falscher PIN.';
   if (!error && data === true) {
     try { localStorage.setItem('bp_unlocked', '1'); } catch (e) {}
     pinOverlay.classList.add('hidden');
@@ -767,12 +806,15 @@ document.getElementById('daySave').addEventListener('click', async () => {
     const lines = document.getElementById('dayLines').value.split('\n').map(s => s.trim()).filter(Boolean);
     row = { id: currentDayKey, cls, title, person, lines, reason: null, updated_at };
   }
-  const { error } = await sb.from('days').upsert(row);
-  if (error) { errEl.textContent = 'Fehler beim Speichern: ' + error.message; errEl.style.display = 'block'; return; }
+  const { error } = await query(sb.from('days').upsert(row));
+  if (error) { errEl.textContent = saveErrorText(error); errEl.style.display = 'block'; return; }
   dayOverlay.classList.add('hidden');
 });
 document.getElementById('dayReset').addEventListener('click', async () => {
-  if (currentDayKey) await sb.from('days').delete().eq('id', currentDayKey);
+  if (currentDayKey) {
+    const { error } = await query(sb.from('days').delete().eq('id', currentDayKey));
+    if (error) { const errEl = document.getElementById('dayErr'); errEl.textContent = saveErrorText(error); errEl.style.display = 'block'; return; }
+  }
   dayOverlay.classList.add('hidden');
 });
 
@@ -818,27 +860,29 @@ async function saveEntry(entry) {
   entry.updated_at = new Date().toISOString();
   let error;
   if (editingId) {
-    ({ error } = await sb.from('entries').update(entry).eq('id', editingId));
+    ({ error } = await query(sb.from('entries').update(entry).eq('id', editingId)));
   } else {
     entry.created_at = entry.updated_at;
-    ({ error } = await sb.from('entries').insert(entry));
+    ({ error } = await query(sb.from('entries').insert(entry)));
   }
-  if (error) { alert('Fehler beim Speichern: ' + error.message); return false; }
+  if (error) { alert(saveErrorText(error)); return false; }
   return true;
 }
 
 async function deleteEntry(id) {
-  if (!id) return;
-  await sb.from('entries').delete().eq('id', id);
+  if (!id) return true;
+  const { error } = await query(sb.from('entries').delete().eq('id', id));
+  if (error) { alert(saveErrorText(error)); return false; }
+  return true;
 }
 
 document.getElementById('absDelete').addEventListener('click', async () => {
-  await deleteEntry(editingId);
+  if (!await deleteEntry(editingId)) return;
   resetFormState();
   closeForm();
 });
 document.getElementById('nDelete').addEventListener('click', async () => {
-  await deleteEntry(editingId);
+  if (!await deleteEntry(editingId)) return;
   resetFormState();
   closeForm();
 });
