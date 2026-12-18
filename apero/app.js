@@ -20,13 +20,14 @@ const ico = (i, n = 20) =>
   '" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
   icons[i] +
   '</svg>';
-const btn = (a, html, cls = '', label = '') =>
+const btn = (a, html, cls = '', label = '', hint = label) =>
   '<button type="button" data-act="' +
   a +
   '" class="' +
   cls +
   '"' +
-  (label ? ' aria-label="' + esc(label) + '" title="' + esc(label) + '"' : '') +
+  (label ? ' aria-label="' + esc(label) + '"' : '') +
+  (hint ? ' title="' + esc(hint) + '"' : '') +
   '>' +
   html +
   '</button>';
@@ -170,144 +171,274 @@ function celebrate() {
     });
 }
 function render() {
+  const previous = document.activeElement;
+  const focusedAction = previous.dataset.act;
+  const cursor = previous.matches('.scrub');
   clean();
   save();
   $('main').classList.remove('refresh');
   $('header').innerHTML = `<div class="wrap bar">
- ${btn('nav:0', '<img src="assets/mark.svg" alt="">Apéro', 'brand', 'Apéro – Startseite')}
- <nav>${navNames.map((name, i) => btn('nav:' + i, ico(['House', 'Users', 'ChartColumn'][i], 19) + name, page === i ? 'current' : '')).join('')}</nav>
- <div class="account">${btn('region', ico('MapPin', 18) + '<span>' + esc(g.name) + '</span>' + ico('ChevronDown', 15), 'region', g.name + ' – Region wechseln')}
+ ${btn('nav:0', '<img src="assets/mark.svg" alt=""><span>Apéro!</span>', 'brand', 'Apéro – Startseite')}
+ ${btn('region', ico('MapPin', 18) + '<span>' + esc(g.name) + '</span>' + ico('ChevronDown', 15), 'region', g.name + ' – Region wechseln')}
+ <nav aria-label="Hauptnavigation">${navNames.map((name, i) => btn('nav:' + i, ico(['House', 'Users', 'ChartColumn'][i], 19) + name, page === i ? 'current' : '')).join('')}</nav>
+ <div class="account">
  ${btn('news', ico('Bell', 22) + (g.unread ? '<i></i>' : ''), 'bell', 'Benachrichtigungen')}
- ${btn('person:0', portrait(db.me.pic, 40), 'profile', 'Mein Profil – ' + db.me.name)}</div></div>`;
+ ${btn('person:0', portrait(db.me.pic, 37) + '<span>' + esc(db.me.name) + '</span>' + ico('ChevronDown', 15), 'profile', 'Mein Profil – ' + db.me.name)}</div></div>`;
   $('main').innerHTML = [overview, neighbours, stats][page]();
   spritzScene.mount($('.hero'));
+  const scrub = $('.scrub');
+  if (scrub) {
+    scrub.value = probeTime ? Math.round((probeTime - Number(scrub.dataset.time)) / minute) : 0;
+    showTime(scrub);
+  } else probeTime = null;
   $('nav .current').setAttribute('aria-current', 'page');
   document
     .querySelectorAll('.segments button')
     .forEach((b) => b.setAttribute('aria-pressed', b.classList.contains('selected')));
   $('footer').innerHTML =
     `<div>${btn('info', ico('Info', 15) + (saveError ? 'Speichern nicht verfügbar' : 'Lokale Demo'), 'footlink')}<span>·</span>${btn('reset', 'Demo zurücksetzen', 'footlink')}</div>${btn('licenses', 'Bild- & Lizenzhinweise', 'footlink')}`;
+  const actions = focusedAction
+    ? Array.from(
+        document.querySelectorAll('header [data-act],main [data-act],footer [data-act]'),
+      ).filter((b) => b.dataset.act === focusedAction)
+    : [];
+  if (cursor || focusedAction || previous.matches('.clinkButton')) {
+    const next = cursor
+      ? scrub
+      : previous.matches('.clinkButton')
+        ? $('.clinkButton')
+        : actions.find((b) => b.className === previous.className) || actions[0];
+    (next || $('nav .current')).focus({ preventScroll: true });
+  }
 }
 function overview() {
   const ps = ready(),
     me = active(find(0)),
     host = find(g.roles[0]);
+  const intro = g.party
+    ? 'Jetzt <em>läuft’s!</em>'
+    : me
+      ? 'Du bisch <em>debii!</em>'
+      : 'Isch scho <em>Apéro?</em>';
+  const faces = ps
+    .slice(0, 5)
+    .map((p) => portrait(p.pic, 39))
+    .join('');
+  const summary = g.party
+    ? btn(
+        'person:' + host.id,
+        portrait(host.pic, 38) +
+          '<span>Bei ' +
+          esc(host.name) +
+          (host.place ? ' · ' + esc(host.place) : '') +
+          '</span>',
+        'hostLink',
+      )
+    : ps.length
+      ? `<span class="stack">${faces}</span><span><b>${ps.length} von ${people().length}</b> ${ps.length === 1 ? 'ist' : 'sind'} dabei</span>`
+      : '<span>Gib die erste Zusage für heute.</span>';
   return `<section class="hero"><div class="heroText">
- <div class="date">${ico('Sun', 20)}${date(now())}</div>
- <h1>${g.party ? 'Apéro <em>läuft!</em>' : me ? 'Du bist <em>dabei!</em>' : 'Lust auf <em>Apéro?</em>'}</h1>
- <div class="summary">${
-   g.party
-     ? btn(
-         'person:' + host.id,
-         portrait(host.pic, 36) +
-           '<b>Bei ' +
-           esc(host.name) +
-           '</b>' +
-           (host.place ? ' · ' + esc(host.place) : ''),
-         'hostLink',
-       )
-     : `<div class="stack">${ps
-         .slice(0, 5)
-         .map((p) => portrait(p.pic, 38))
-         .join(
-           '',
-         )}</div><span>${ps.length ? '<b>' + ps.length + ' von ' + people().length + '</b> Nachbarn bereit' : 'Wer macht den Anfang?'}</span>`
- }</div>
- <div class="actions">${btn('join:0', (me ? ico('Check', 22) : '<span class="clink"></span>') + (me ? 'Bis ' + clock(find(0).end) + ' dabei' : 'Ich bin dabei!') + (me ? ico('ChevronDown', 16) : ''), 'primary')}
- ${g.party ? btn('end', ico('CircleStop', 19) + 'Beenden', 'secondary') : btn('flash', ico('Zap', 19) + 'Blitz-Apéro', 'secondary')}</div>
- </div></section>
- <div class="columns">${timeline(ps)}${assignments()}</div>`;
+  <div class="hello"><span>Hoi ${esc(db.me.name)}!</span></div>
+  <h1>${intro}</h1>
+  <div class="summary">${summary}</div>
+  <div class="actions">${btn('join:0', me ? ico('Check') + 'Bis ' + clock(find(0).end) + ' dabei' + ico('ChevronDown', 15) : '<span class="clink"></span>Bin dabei!', 'primary ts-button')}
+  ${g.party ? btn('end', ico('CircleStop', 18) + 'Beenden', 'secondary') : btn('flash', ico('Zap', 19) + 'Blitz-Apéro', 'secondary')}</div>
+  </div>
+  ${btn('quip', '<img src="assets/saluti.webp" alt="">', 'mascot', 'Was meint die Orange?')}
+  <div class="speech" role="status"></div>
+  </section>
+  <div class="columns ts-proof">${timeline(ps)}${assignments()}</div>`;
 }
+
+// The group can meet after the last arrival, until the first person leaves.
+function together(ps, t) {
+  if (!ps.length) return 'Noch keine Zusagen';
+  const from = Math.max(t, ...ps.map((p) => p.arrival || p.start));
+  const until = Math.min(...ps.map((p) => p.end));
+  if (ps.length === 1) return 'Eine Zusage bis ' + clock(until) + ' Uhr';
+  if (from >= until) return 'Keine gemeinsame Zeit für alle';
+  return from === t
+    ? 'Alle ' + ps.length + ' haben bis ' + clock(until) + ' Uhr Zeit'
+    : 'Alle ' + ps.length + ' haben von ' + clock(from) + ' bis ' + clock(until) + ' Uhr Zeit';
+}
+let probeTime = null;
 function timeline(ps) {
   const t = now(),
     start = t - hour,
     span = 5 * hour;
   const x = (v) => Math.max(0, Math.min(100, (100 * (v - start)) / span));
-  let first = new Date(start);
+  const first = new Date(t);
   first.setMinutes(0, 0, 0);
   let ticks = '';
-  for (let tt = +first + hour; tt <= start + span; tt += hour) {
-    if (x(tt) > 94 || x(tt) < 4 || Math.abs(x(tt) - 20) < 11) continue;
-    ticks += `<div class="tick hideSmall" style="left:${x(tt)}%"><span>${clock(tt)}</span></div>`;
-  }
-  for (const m of [90, 180]) {
-    ticks += `<div class="tick compact" style="left:${20 + m / 3}%"><span>${clock(t + m * minute)}</span></div>`;
+  for (let tt = +first + hour; tt < start + span; tt += hour) {
+    if (x(tt) < 31 || x(tt) > 98) continue;
+    ticks += `<div class="tick" style="left:${x(tt)}%"><span>${clock(tt)}</span></div>`;
   }
   const rows = ps
     .map((p, i) => {
       const a = x(p.start),
-        b = x(p.end);
-      const travelling = p.arrival > t;
-      const name = p.id === 0 ? 'Du' : p.name;
-      const accessible = view
-        ? ''
-        : name +
-          ' bis ' +
-          clock(p.end) +
-          ' · seit ' +
-          clock(p.start) +
-          (travelling ? ' · Ankunft um ' + clock(p.arrival) : '');
+        b = x(p.end),
+        travelling = p.arrival > t;
+      const title =
+        (p.id === 0 ? 'Du' : p.name) +
+        ' bis ' +
+        clock(p.end) +
+        ' Uhr · seit ' +
+        clock(p.start) +
+        (travelling ? ' · Ankunft um ' + clock(p.arrival) : '');
+      const enRoute = travelling
+        ? '<i style="width:' + Math.min(100, (100 * (x(p.arrival) - a)) / (b - a)) + '%"></i>'
+        : '';
       return btn(
         'person:' + p.id,
-        `<span class="who">${portrait(p.pic, 38, true)}<strong>${label(p)}</strong></span>
-   ${
-     view
-       ? `<span class="listtime">${p.arrival > t ? ico('Footprints', 17) + ' In ' + Math.ceil((p.arrival - t) / minute) + ' Min. da · ' : ''}${clock(p.start)} – ${clock(p.end)}</span>${ico('ChevronRight', 17)}`
-       : `<span class="track"><span class="strip s${i % 5}" style="left:${a}%;width:${b - a}%">${travelling ? '<i style="width:' + Math.min(100, ((x(p.arrival) - a) / (b - a)) * 100) + '%"></i>' : ''}</span></span><span class="until">bis ${clock(p.end)}</span>`
-   }`,
+        `<span class="who">${portrait(p.pic, 38, !travelling)}<strong>${label(p)}</strong></span>` +
+          (view
+            ? `<span class="listtime">${travelling ? ico('Footprints', 16) + ' In ' + Math.ceil((p.arrival - t) / minute) + ' Min. da · ' : ''}${clock(p.start)} – ${clock(p.end)}</span>${ico('ChevronRight', 16)}`
+            : `<span class="track"><span class="strip s${i % 5}" style="left:${a}%;width:${b - a}%">${enRoute}</span></span><span class="until">bis ${clock(p.end)}<span class="sr"> Uhr · seit ${clock(p.start)}${travelling ? ' · Ankunft um ' + clock(p.arrival) : ''}</span></span>`),
         'chartrow',
-        accessible,
+        '',
+        view ? '' : title,
       );
     })
     .join('');
-  return `<section class="panel time"><div class="heading"><h2>Wer ist bereit? <small>${ps.length}</small></h2>
- <div class="segments">${btn('view:0', ico('ChartNoAxesGantt', 19), view ? '' : 'selected', 'Zeitleiste')}${btn('view:1', ico('List', 19), view ? 'selected' : '', 'Liste')}</div></div>
- ${
-   ps.length
-     ? `<div class="chart ${view ? 'aslist' : ''}">${view ? '' : `<div class="axis">${ticks}<div class="tick live" style="left:20%"><span>Jetzt</span></div></div>`}${rows}</div>`
-     : '<div class="empty">' +
-       ico('Sunset', 40) +
-       'Noch keine Zusagen. Melde dich an oder füge Nachbarn hinzu.</div>'
- }
- ${!view && ps.some((p) => p.arrival > t) ? '<div class="legend"><i></i> Unterwegs bis zur Ankunft</div>' : ''}
- <div class="timeFoot">${btn('nav:1', 'Alle Nachbarn ' + ico('ArrowRight', 17), 'link')}${btn(
-   'nav:1',
-   '<span class="stack">' +
-     people()
-       .filter((p) => !active(p))
-       .slice(0, 4)
-       .map((p) => portrait(p.pic, 30))
-       .join('') +
-     '</span>',
-   'other',
-   'Weitere Nachbarn ansehen',
- )}</div></section>`;
+  const axis = `<div class="axis" aria-hidden="true">${ticks}<div class="live"><span>Jetzt</span></div></div>
+     <input class="scrub" type="range" data-time="${t}" min="0" max="240" step="1" value="0" aria-label="Zeit auf der Zeitleiste wählen" aria-valuetext="Jetzt">`;
+  const segment = `<div class="segments">${btn('view:0', ico('ChartNoAxesGantt', 19) + '<span>Zeitleiste</span>', view ? '' : 'selected', 'Zeitleiste')}${btn('view:1', ico('List', 18) + '<span>Liste</span>', view ? 'selected' : '', 'Liste')}</div>`;
+  const others = people().filter((p) => !active(p));
+  return `<section class="panel time work">
+  <div class="heading"><h2>Wer hat Zeit?</h2>${ps.length ? segment : ''}</div>
+  ${
+    ps.length
+      ? `<div class="common">${ico('Clock3', 16)}<span>${together(ps, t)}</span></div>
+      <div class="chart ${view ? 'aslist' : ''}">${view ? '' : axis}${rows}</div>`
+      : '<div class="empty">' +
+        ico('Sunset', 42) +
+        '<strong>Noch ist die Schale leer.</strong>Mach den Anfang und sag zu.</div>'
+  }
+  ${!view && ps.some((p) => p.arrival > t) ? '<div class="legend"><i></i> Unterwegs bis zur Ankunft</div>' : ''}
+  <div class="timeFoot">
+  ${btn(
+    'nav:1',
+    '<span class="stack">' +
+      others
+        .slice(0, 4)
+        .map((p) => portrait(p.pic, 30))
+        .join('') +
+      '</span>Alle Nachbarn ' +
+      ico('ChevronRight', 16),
+    'link',
+  )}
+  <span class="date">${ico('Sun', 18)}${date(now(), { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+  ${!view && ps.length ? btn('now', ico('RotateCcw', 14) + 'Jetzt', 'backNow') : ''}
+  </div></section>`;
 }
+
+// Move the time cursor without re-mounting the interactive panorama.
+function showTime(input) {
+  const t = Number(input.dataset.time),
+    minutes = Number(input.value);
+  probeTime = minutes ? t + minutes * minute : null;
+  const chart = input.closest('.chart');
+  const ps = ready(),
+    rows = chart.querySelectorAll('.chartrow');
+  let count = 0;
+  rows.forEach((row) => {
+    const p = find(Number(row.dataset.act.split(':')[1]));
+    const present = p && p.end > probeTime && (p.arrival || p.start) <= probeTime;
+    if (present) count++;
+    row.classList.toggle('away', !!probeTime && !present);
+  });
+  const selected = probeTime ? clock(probeTime) : 'Jetzt';
+  const pos = 20 + minutes / 3;
+  chart.style.setProperty('--pos', pos + '%');
+  chart.querySelector('.live span').textContent = selected;
+  let edge = -Infinity;
+  chart.querySelectorAll('.tick').forEach((tick) => {
+    const w = tick.parentElement.offsetWidth;
+    const x = (parseFloat(tick.style.left) * w) / 100;
+    const covered =
+      Math.abs(x - (pos * w) / 100) < (w < 210 ? 41 : 49) || x - edge < (w < 210 ? 33 : 41);
+    tick.classList.toggle('covered', covered);
+    if (!covered) edge = x;
+  });
+  $('.common span').textContent = probeTime
+    ? 'Um ' +
+      selected +
+      ' Uhr ' +
+      (count === 1 ? 'ist ' : 'sind ') +
+      count +
+      ' von ' +
+      ps.length +
+      ' dabei'
+    : together(ps, t);
+  input.setAttribute('aria-valuetext', selected + ' · ' + $('.common span').textContent);
+  $('.backNow').classList.toggle('visible', !!probeTime);
+}
+window.addEventListener('resize', () => {
+  const input = $('.scrub');
+  if (input) showTime(input);
+});
+document.addEventListener('input', (e) => {
+  if (e.target.matches('.scrub')) showTime(e.target);
+});
+function resetTime() {
+  const input = $('.scrub');
+  if (!input) return;
+  input.value = 0;
+  showTime(input);
+  input.focus({ preventScroll: true });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && e.target.matches('.scrub')) resetTime();
+});
+
 function assignments() {
-  return `<section class="panel jobs"><div class="heading"><h2>Wer bringt was?</h2></div><div class="joblist">${g.roles
-    .map((id, i) => {
-      const p = find(id);
-      return btn(
-        'role:' + i,
-        `<span class="art art${i}"></span><strong>${roleLabels[i]}</strong><span class="assignee">${p ? portrait(p.pic, 31) + '<span>' + label(p) + '</span>' : 'Offen'}${ico('ChevronDown', 16)}</span>`,
-        'role',
-      );
-    })
-    .join(
-      '',
-    )}</div>${btn('dice', ico('Dices', 21) + (g.roles.some((r) => r !== null) ? 'Neu auslosen' : 'Rollen auslosen'), 'shuffle')}</section>`;
+  const complete = g.roles.filter((id) => id !== null).length;
+  return `<section class="panel jobs tools">
+    <div class="postcard"><h2>Wer bringt was?</h2>
+    <div class="progress">${complete === 3 ? 'Alles verteilt. Kein Stress.' : complete === 2 ? 'Eine Aufgabe ist noch offen.' : 3 - complete + ' Aufgaben sind noch offen.'}</div></div>
+    <div class="joblist">${g.roles
+      .map((id, i) => {
+        const p = find(id),
+          detail = i === 0 ? p?.place : roleDetails[i];
+        return btn(
+          'role:' + i,
+          `<span class="art art${i}"></span><span class="job"><strong>${roleLabels[i]}</strong>${detail ? '<small>' + esc(detail) + '</small>' : ''}</span>
+       <span class="assignee">${p ? portrait(p.pic, 28) + '<span>' + label(p) + '</span>' : ico('Plus', 16) + 'Offen'}${ico('ChevronDown', 15)}</span>`,
+          'role',
+        );
+      })
+      .join('')}</div>
+    ${btn('dice', ico('Dices', 20) + (complete ? 'Neu würfeln' : 'Aufgaben auswürfeln'), 'shuffle')}
+    </section>`;
 }
+
 function neighbours() {
-  return `<div class="pageTitle"><div><div class="date">${ico('MapPin', 18)}${esc(g.name)}</div><h1>Nachbarn <em>(${people().length})</em></h1></div>${btn('new', ico('UserPlus') + 'Nachbar hinzufügen', 'primary')}</div>
- <div class="cards">${people()
-   .map(
-     (p) => `<article class="panel neighbour">
- ${btn('person:' + p.id, portrait(p.pic, 58) + '<div><h2>' + esc(p.name) + (p.id === 0 ? ' (du)' : '') + '</h2><span>' + esc(p.place || 'Kein Standort') + '</span></div>' + ico('Pencil', 17), 'identity')}
- ${btn('join:' + p.id, '<i class="dot"></i>' + (active(p) ? eta(p) : 'Nicht bereit') + ico('ChevronDown', 16), 'availability ' + (active(p) ? 'yes' : ''))}
- </article>`,
-   )
-   .join('')}</div>`;
+  const ps = people();
+  const present = ps.filter(active),
+    absent = ps.filter((p) => !active(p));
+  function group(list, title) {
+    return `<section class="panel roster"><div class="heading"><h2>${title}</h2><span>${list.length}</span></div>
+      ${
+        list
+          .map(
+            (p) => `<article class="neighbour">
+        ${btn('person:' + p.id, portrait(p.pic, 48) + '<span class="details"><strong>' + esc(p.name) + (p.id === 0 ? ' (du)' : '') + '</strong><small>' + esc(p.place || 'Kein Treffpunkt') + '</small></span>' + ico('Pencil', 15), 'identity')}
+        ${btn('join:' + p.id, '<i class="dot"></i>' + (active(p) ? eta(p) : 'Zusagen') + ico('ChevronDown', 15), 'availability ' + (active(p) ? 'yes' : ''))}
+      </article>`,
+          )
+          .join('') ||
+        '<div class="empty">' +
+          ico('Users', 31) +
+          (list === present ? 'Noch keine Zusagen.' : 'Alle sind dabei.') +
+          '</div>'
+      }
+    </section>`;
+  }
+  return `<div class="pageTitle painted"><div><h1>Die Runde.</h1><p>${esc(g.name)} · ${ps.length === 1 ? 'Nur du' : ps.length + ' Personen'} · ${present.length} dabei</p></div>${btn('new', ico('UserPlus') + 'Nachbar hinzufügen', 'primary ts-button')}</div>
+  <div class="cards">${group(present, 'Dabei')}${group(absent, 'Noch offen')}</div>`;
 }
+
 function stats() {
   const events = g.events.filter((e) => e.t >= now() - period * day),
     n = events.length,
@@ -318,41 +449,48 @@ function stats() {
     hosts.set(e.host, 1 + (hosts.get(e.host) || 0));
   });
   const top = [...hosts].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  return `<div class="pageTitle"><div><div class="date">${ico('MapPin', 18)}${esc(g.name)}</div><h1>Apéro<em>-Statistik</em></h1></div><div class="segments periods">${[7, 30, 90].map((x) => btn('period:' + x, x + ' Tage', x === period ? 'selected' : '')).join('')}</div></div>
- ${
-   n
-     ? `<div class="metrics">${[
-         [n, 'Apéros'],
-         [
-           Number((events.reduce((s, e) => s + e.count, 0) / n).toFixed(1)).toLocaleString('de-CH'),
-           'Personen im Schnitt',
-         ],
-         [hosts.size, 'Gastgeber'],
-       ]
-         .map(
-           ([v, l], i) =>
-             '<div class="panel metric"><span class="art art' +
-             i +
-             '"></span><div><h2>' +
-             v +
-             '</h2>' +
-             l +
-             '</div></div>',
-         )
-         .join('')}</div>
- <div class="columns stats"><section class="panel"><h2>Beliebte Wochentage</h2><div class="week">${week.map((c, i) => `<div><b>${c}</b><i class="s${i % 5}" style="height:${3 + (110 * c) / Math.max(...week)}px"></i>${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][i]}</div>`).join('')}</div></section>
- <section class="panel"><h2>Wer lädt ein?</h2><div class="ranking">${top.map(([name, c], i) => `<div><b>${esc(name)}</b><div><i class="s${i}" style="width:${(100 * c) / top[0][1]}%"></i></div>${c}×</div>`).join('')}</div></section></div>
- <section class="panel history"><h2>Letzte Apéros</h2>${events
-   .slice(0, 8)
-   .map(
-     (e) =>
-       `<div><span>${date(e.t, { day: '2-digit', month: '2-digit' })} · ${clock(e.t)}</span> <b>Bei ${esc(e.host)}</b><span>${ico('Users', 16)} ${e.count}</span></div>`,
-   )
-   .join('')}</section>`
-     : '<div class="panel empty">' +
-       ico('ChartColumn', 42) +
-       'Noch keine Apéros in diesem Zeitraum.</div>'
- }`;
+  const title = `<div class="pageTitle numbers"><div><h1>Die Abrechnung.</h1><p>${esc(g.name)} · Letzte ${period} Tage</p></div>
+    <div class="segments periods">${[7, 30, 90].map((x) => btn('period:' + x, x + ' Tage', x === period ? 'selected' : '')).join('')}</div></div>`;
+  if (!n)
+    return (
+      title +
+      '<div class="panel empty">' +
+      ico('ChartColumn', 42) +
+      'Noch keine Apéros in diesem Zeitraum.</div>'
+    );
+  const avg = Number((events.reduce((sum, e) => sum + e.count, 0) / n).toFixed(1)).toLocaleString(
+    'de-CH',
+  );
+  const max = Math.max(...week);
+  return (
+    title +
+    `<div class="panel metrics">${[
+      [n, n === 1 ? 'Apéro' : 'Apéros', 'CalendarDays'],
+      [avg, 'Personen im Schnitt', 'Users'],
+      [hosts.size, 'Gastgeber', 'House'],
+    ]
+      .map(
+        ([v, l, icon]) =>
+          `<div class="metric">${ico(icon, 26)}<div><strong>${v}</strong><span>${l}</span></div></div>`,
+      )
+      .join('')}</div>
+    <div class="columns stats">
+    <section class="panel"><h2>Apéros pro Wochentag</h2><div class="week">${week.map((c, i) => `<div class="${c === max ? 'peak' : ''}"><b>${c}</b><i style="height:${(110 * c) / max}px"></i>${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][i]}</div>`).join('')}</div></section>
+    <section class="panel"><h2>Wer öffnet die Tür?</h2><div class="ranking">${top
+      .map(([name, c]) => {
+        const p = people().find((person) => person.name === name);
+        return `<div>${p ? portrait(p.pic, 28) : ico('CircleUserRound', 25)}<b>${esc(name)}</b><div><i style="width:${(100 * c) / top[0][1]}%"></i></div><strong>${c}×</strong></div>`;
+      })
+      .join('')}</div></section></div>
+    <section class="panel history"><h2>Letzte Apéros</h2>${events
+      .slice(0, 8)
+      .map(
+        (e) => `<div>
+      <span>${date(e.t, { day: 'numeric', month: 'short' })} · ${clock(e.t)}</span>
+      <b>Bei ${esc(e.host)}</b><span>${ico('Users', 16)} ${e.count}</span></div>`,
+      )
+      .join('')}</section>`
+  );
 }
 function modal(title, body, sub = '') {
   dlg.innerHTML =
@@ -363,6 +501,7 @@ function modal(title, body, sub = '') {
     (sub ? '<p>' + sub + '</p>' : '') +
     body;
   if (!dlg.open) dlg.showModal();
+  else dlg.querySelector('.close').focus({ preventScroll: true });
   dlg.scrollTop = 0;
 }
 function done(text, party = false) {
@@ -371,7 +510,7 @@ function done(text, party = false) {
   if (text) toast(text);
   if (party) celebrate();
 }
-const full = (a, s, icon = '') => btn(a, (icon ? ico(icon) : '') + s, 'primary wide');
+const full = (a, s, icon = '') => btn(a, (icon ? ico(icon) : '') + s, 'primary wide ts-button');
 function confirmDialog(title, sub, a, ok) {
   modal(title, full(a, ok) + btn('close', 'Abbrechen', 'plain wide'), sub);
 }
@@ -437,7 +576,7 @@ function editPerson(id) {
     `<form id="edit"><label>Vorname<input required name="nickname" maxlength="26" value="${esc(p.name)}" placeholder="Vorname" autocomplete="off" pattern=".*\\S.*"></label>
  <label>Treffpunkt <span>(optional)</span><input name="place" value="${esc(p.place)}" maxlength="60" placeholder="z. B. Garten oder Terrasse"></label>
  <h3>Profilbild</h3><div class="portraitGrid">${Array.from({ length: 12 }, (_, i) => btn('pic:' + i, portrait(i, 44), i === p.pic ? 'chosen' : '', 'Profilbild ' + (i + 1))).join('')}</div>
- <button class="primary wide">${id < 0 ? 'Hinzufügen' : 'Speichern'}</button></form>
+ <button class="primary wide ts-button">${id < 0 ? 'Hinzufügen' : 'Speichern'}</button></form>
  ${id >= 0 ? btn('join:' + id, active(p) ? 'Zusage ändern oder abmelden' : 'Für den Apéro anmelden', 'plain wide') : ''}
  ${id > 0 ? btn('delete:' + id, 'Aus dem Quartier entfernen', 'plain red wide') : ''}`,
     id === 0
@@ -449,7 +588,7 @@ function regions() {
   modal(
     'Deine Regionen',
     `<div class="choices">${db.groups.map((s, i) => `<div class="choiceRow">${btn('switch:' + i, ico('MapPin') + '<span>' + esc(s.name) + '</span>' + (i === db.index ? ico('Check') : ''), 'choice')}${s.demo ? '' : btn('removeGroup:' + i, ico('Trash2', 17), 'plain red', 'Region löschen')}</div>`).join('')}</div>
- <form id="regionForm"><label>Neue Region<input name="region" placeholder="Name der Region" maxlength="32" required pattern=".*\\S.*"></label><button class="primary wide">Region erstellen</button></form>`,
+ <form id="regionForm"><label>Neue Region<input name="region" placeholder="Name der Region" maxlength="32" required pattern=".*\\S.*"></label><button class="primary wide ts-button">Region erstellen</button></form>`,
     'Jede Region hat ihre eigene Nachbarschaft und Statistik.',
   );
 }
@@ -484,7 +623,7 @@ function draw() {
   if (ps.length > 1 && draft.roles.every((v, i) => g.roles[i] === v))
     draft.roles = [draft.roles[1], draft.roles[0], ps.length > 2 ? draft.roles[2] : draft.roles[1]];
   modal(
-    'Das Los entscheidet!',
+    'Schicksal ist ein Würfel.',
     `<div class="draw">${draft.roles.map((id, i) => `<div class="role"><span class="art art${i}"></span><strong>${roleLabels[i]}</strong><span class="assignee">${portrait(find(id).pic, 32)}<span>${label(find(id))}</span></span></div>`).join('')}</div>${full('accept', 'Übernehmen', 'Check')}${btn('dice', ico('Dices', 18) + 'Noch einmal würfeln', 'plain wide')}`,
     ps.length < 3
       ? 'In kleinen Runden übernimmt eine Person mehrere Aufgaben.'
@@ -500,6 +639,26 @@ function setRoles(roles) {
       roles.map((id, i) => roleLabels[i] + ': ' + (find(id)?.name || 'offen')).join(' · '),
   );
 }
+const quips = [
+  'Vitamin C wie Cheers!',
+  'Nur eis. Pro Hand.',
+  'Ich fahr. Ich kann rollen.',
+  'Durst ist auch ein Gefühl.',
+  'Ich bin ganz Ohr. Also Schale.',
+  'Wer hat mich ausgepresst?',
+];
+let joke = 0,
+  bubbleTimer;
+function quip() {
+  const bubble = $('.speech');
+  clearTimeout(bubbleTimer);
+  bubble.textContent = quips[joke++ % quips.length];
+  bubbleTimer = setTimeout(() => {
+    bubble.textContent = '';
+  }, 3000);
+  spritzScene.cheers();
+}
+
 function action(value) {
   const [a, num, extra] = value.split(':'),
     i = Number(num);
@@ -508,7 +667,14 @@ function action(value) {
       page = i;
       dlg.close();
       render();
+      $('nav .current').focus({ preventScroll: true });
       scrollTo(0, 0);
+      break;
+    case 'quip':
+      quip();
+      break;
+    case 'now':
+      resetTime();
       break;
     case 'view':
       view = i;
@@ -622,7 +788,7 @@ function action(value) {
       g.party = { t: now(), count: ready().length };
       g.events.unshift({ ...g.party, host: host.name });
       logNews('Blitz-Apéro bei ' + host.name + ' gestartet!', host.pic);
-      done('Der Apéro läuft!', true);
+      done('Zum Wohl, zäme!', true);
       break;
     }
     case 'end':
@@ -638,7 +804,7 @@ function action(value) {
       g.people.forEach((p) => (p.end = null));
       g.self = {};
       logNews('Der Apéro ist beendet. Bis zum nächsten Mal!');
-      done('Apéro beendet');
+      done('Das war’s. Wer räumt auf?');
       break;
     case 'news':
       g.unread = false;
@@ -671,14 +837,14 @@ function action(value) {
       modal(
         'Lokale Demo',
         full('close', 'Verstanden'),
-        'Alle Personen und die anfänglichen Apéros sind erfunden. Änderungen bleiben in diesem Browser. Unter „Nachbarn“ kannst du für jede Person zu- und absagen. Ein Blitz-Apéro startet eine Runde und zählt für die Statistik. Es werden keine Nachrichten versendet.',
+        'Alle Personen und die anfänglichen Apéros sind erfunden. Änderungen bleiben in diesem Browser. Ziehe „Jetzt“ auf der Zeitleiste, um eine Uhrzeit zu prüfen. Unter „Nachbarn“ kannst du für jede Person zu- und absagen. Ein Blitz-Apéro startet eine Runde und zählt für die Statistik. Es werden keine Nachrichten versendet.',
       );
       break;
     case 'licenses':
       modal(
         'Bild- & Lizenzhinweise',
-        '<a href="assets/Lizenzen.txt" target="_blank" rel="noopener">Open-Source-Lizenzen anzeigen</a>',
-        'Illustrationen und fiktive Porträts wurden mit KI erstellt. Schriften von DM Sans und Fraunces, Symbole von Lucide, Konfetti von canvas-confetti.',
+        '<a href="assets/Lizenzen.txt" target="_blank" rel="noopener">Open-Source-Lizenzen anzeigen</a> · <a href="assets/OFL.txt" target="_blank" rel="noopener">Public Sans</a> · <a href="assets/caveat-OFL.txt" target="_blank" rel="noopener">Caveat</a> · <a href="assets/anton-OFL.txt" target="_blank" rel="noopener">Anton</a> · <a href="assets/bricolage-grotesque-OFL.txt" target="_blank" rel="noopener">Bricolage Grotesque</a>',
+        'Illustrationen und fiktive Porträts wurden mit KI erstellt. Schriften von Public Sans, Caveat, Anton und Bricolage Grotesque, Symbole von Lucide, Konfetti von canvas-confetti.',
       );
       break;
     case 'reset':
@@ -741,10 +907,8 @@ function refresh() {
       done('Eine Zusage ist abgelaufen.');
     else if ($('#summary')) updateTime();
   } else if (!document.hidden) {
-    const focus = document.activeElement.dataset.act;
     render();
     $('main').classList.add('refresh');
-    if (focus) document.querySelector('[data-act="' + focus + '"]')?.focus({ preventScroll: true });
   }
 }
 window.addEventListener('storage', (e) => {
