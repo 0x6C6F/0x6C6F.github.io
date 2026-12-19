@@ -6,12 +6,12 @@ Lokale, deutschsprachige Demo für ein Quartier. Die Profile und historischen Tr
 
 Öffne nach dem Entpacken die Datei `index.html` im Browser. Für verlässliche Speicherung kannst du alternativ im Ordner `apero` mit `python3 -m http.server 3000 --bind 127.0.0.1` einen lokalen Server starten und `http://127.0.0.1:3000/` öffnen.
 
-- Mit **Bin dabei!** wählst du Dauer und Ankunft. Die Zeitleiste zeigt die Überschneidungen. Schraffierte Bereiche markieren die Anreise. Ziehe **Jetzt** auf der Zeitleiste, um zu sehen, wer zu einer bestimmten Uhrzeit da ist.
-- Unter **Nachbarn** kannst du Personen hinzufügen und deren Zusagen über die Statusfelder simulieren. Über das Profilbild oben rechts änderst du deinen Namen und Treffpunkt.
-- **Neu würfeln** verteilt die Rollen. Jede Rolle lässt sich auch einzeln vergeben.
-- **Blitz-Apéro** startet die Runde und legt einen Eintrag in der Statistik an. **Beenden** hebt alle Zusagen der Runde auf.
+- **Ich bruuche en Apéro** setzt das Signal für zwei Stunden und lässt die Gläser anstossen. Über den gleichen Knopf nimmst du das Signal zurück.
+- Über die Profilbilder unter dem Knopf oder im Menü unter **Unser Apéro** siehst du die Zeitleiste. Ziehe **Jetzt**, um die Zusagen zu einem bestimmten Zeitpunkt zu prüfen. Schraffierte Bereiche markieren die Anreise.
+- Unter **Mein Profil** kannst du den Namen und den Treffpunkt ändern oder eine andere Dauer und Ankunft wählen. Unter **Nachbarn** kannst du Personen hinzufügen und deren Zusagen simulieren.
+- In **Unser Apéro** lost **Neu würfeln** die Aufgaben aus. Mit **Blitz-Apéro** startest du eine Runde und legst einen Eintrag in der Statistik an. **Beenden** hebt die Zusagen auf.
 - Über den Ortsnamen wechselst du die Region. In einer selbst erstellten Region startest du mit deinem eigenen Profil.
-- **Demo zurücksetzen** ersetzt deine Änderungen durch die Beispieldaten.
+- **Zurücksetzen** ersetzt deine Änderungen durch die Beispieldaten.
 
 ## Daten und Bereitstellung
 
@@ -21,6 +21,10 @@ Der Ordner lässt sich unverändert unter `/apero/` einer statischen GitHub-Page
 
 ## Interaktives Panorama
 
-Bewege die Maus über die Szene oder ziehe auf einem Touchscreen horizontal über die Gläser. Ein Klick, ein Tippen oder der Knopf **Anstossen** hebt die beiden Gläser. Tippe auf die Orange für einen Spruch und eine Runde Anstossen. Mit Tab und der Eingabetaste kannst du dieselbe Animation starten.
+Bewege die Maus über die Szene oder ziehe auf einem Touchscreen horizontal über die Gläser. Ein Klick oder ein Tipp auf die Gläser spielt die Szene ohne Statusänderung ab. Mit Tab und der Eingabetaste kannst du dieselbe Animation starten.
 
-Die Szene wird in `scene.js` und `assets/spritz.js` in WebGL 2 gerendert. Der Fragment-Shader berechnet die Glaskelche, die Eiswürfel, die Flüssigkeit, den Rosmarin und die halben Orangenscheiben pro Bild. Für das Seepanorama, die Orangenscheiben und die Lichtreflexe im Getränk verwendet er KI-generierte Texturen. Ohne Grafikbeschleunigung und bei sehr niedriger Bildrate kommen 35 Ansichten und 20 Phasen des Anstossens aus demselben Shader zum Einsatz. Die Browser-Einstellung für reduzierte Bewegung deaktiviert die automatische Bewegung und die feinen Spritzer.
+Die Szene dauert 4,2 Sekunden. Die Lautsprechertaste schaltet den Ton ein und startet die Szene, sofern sie gerade ruht. Beim Laden ist der Ton ausgeschaltet.
+
+`scene.js` steuert die Kamerafahrt und die zeitversetzte Bewegung der beiden Gläser. `assets/spritz.js` berechnet in WebGL 2 die Strahlen durch die Glaswände, den Spritz, die abgerundeten Eiswürfel und die Orangenscheiben. Gedämpfte Schwingungen modellieren die Reaktion auf das Anstossen und das Abstellen. Für die Seeoberfläche und die Kondenswassertropfen kommen in Blender erzeugte Normalentexturen zum Einsatz. Seepanorama, Orangenscheiben und die Lichtreflexe im Getränk verwenden KI-generierte Texturen. Glas-, Eis- und Tischgeräusche sind synthetisch erzeugt.
+
+Bei langsamer oder fehlender Grafikbeschleunigung zeigt die App 25 vorberechnete Blickwinkel für die Maus- und Touchsteuerung. Beim Anstossen spielt sie die gleiche Shader-Szene als MP4 mit 30 Bildern pro Sekunde ab. Hoch- und Querformat haben je einen eigenen Hintergrund und einen eigenen Kameraverlauf. Die Einstellung für reduzierte Bewegung deaktiviert die automatische Bewegung im Ruhezustand.

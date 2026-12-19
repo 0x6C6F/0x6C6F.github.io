@@ -3,8 +3,8 @@ const spritzShader = `
 precision highp float;
 out vec4 pixel;
 uniform vec2 size, tilt;
-uniform float seconds, toast, wave, lift;
-uniform sampler2D lake, fruit, liqueur;
+uniform float seconds, toast, wave, lift, cue;
+uniform sampler2D lake, fruit, liqueur, dew, ripples, vertical;
 
 const vec3 sun=vec3(1.,.79,.45), white=vec3(1.,.969,.90);
 const float rim=1.025, base=-2.308, height=4.41;
@@ -24,23 +24,48 @@ float noise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
+float push, impact, rise, yaw, magnify, drift, landing;
+const vec3 beam=vec3(1.,.64,.29);
 vec3 view(vec2 u){
- vec2 st=(u-.5)*vec2(.954,.943)+.5-tilt*vec2(.015,.011);
- float water=smoothstep(.204,.232,st.y)*soft(.385,.421,st.y);
- float ripple=noise(st*vec2(56.,249.)+vec2(seconds*.59,seconds*1.6));
- st.y+=water*(ripple-.5)*.008;
- // Focus on the table. Only the distant shoreline and the mountains are defocused.
- float coc=smoothstep(.173,.252,st.y)*soft(.71,.97,st.y);
- vec3 col=textureLod(lake,st,mix(.16,2.67,coc)).rgb;
- col+=sun*water*max(0.,ripple-.62)*smoothstep(.53,.93,col.r)*1.35;
+ // Separate focal planes for the water, hills, and table.
+ bool mobile=size.x/size.y<.84;
+ // Register each lens with the table plane. On a wide display the foreground
+ // extends towards the viewer, with the horizon and village remaining intact.
+ vec2 st=(u-.5)/(1.+push*.152)+.5-tilt*vec2(.011,.006)*(1.-push)+vec2(.112*yaw,.051*push);
+ float water;
+ if(mobile){
+   st=(st-.5)*vec2(.948,.972)+.5;
+   water=smoothstep(.324,.35,st.y)*soft(.604,.637,st.y);
+ }else{
+   st.x=.5+(st.x-.5)*.944;
+   st.y=st.y<.322?.197-.161*(1.-exp(6.35*(st.y-.322))):.197+1.155*(st.y-.322);
+   water=smoothstep(.20,.223,st.y)*soft(.38,.421,st.y)*soft(.841,.905,st.x);
+ }
+ vec2 wind=vec2(0.);
+ if(water>.001){
+   vec2 q=st*vec2(1.17,3.55+st.y*3.9);
+   wind=textureLod(ripples,q+seconds*vec2(.013,.033),1.04).xy-.5;
+   wind+=.72*(textureLod(ripples,vec2(-1.3,1.1)*q+seconds*vec2(.027,-.023),.91).xy-.5);
+   st+=water*wind*vec2(.008,.009);
+ }
+ float coc=smoothstep(.165,.25,st.y)*soft(.74,1.04,st.y);
+ vec3 col=mobile?textureLod(vertical,st,.39+1.23*coc+1.47*push).rgb:
+                     textureLod(lake,st,.12+1.36*coc+1.78*push).rgb;
+ float path=exp(-7.*abs(st.x-.18));
+ float light=smoothstep(.21,.57,wind.x+.55*wind.y)*(.061+.94*path);
+ col+=sun*water*light*.84;
+ float shaft=exp(-length((st-(mobile?vec2(.152,.758):vec2(.152,.675)))*vec2(6.,5.)));
+ col+=beam*shaft*.18;
  return col;
 }
 vec3 sky(vec3 r){
  vec3 col=textureLod(lake,vec2(r.x*.5+.5,.51+r.y*.61),2.3).rgb;
- col*=.18+.89*smoothstep(-.47,.27,r.y);
- return col+sun*(.24*pow(max(0.,-r.z),8.)+3.9*pow(max(0.,dot(r,normalize(vec3(-.93,.24,-.12)))),77.));
+ col*=.125+.84*smoothstep(-.47,.27,r.y);
+ // Narrow strip lights, black flags and a warm backlight reflected by crystal.
+ float strip=soft(.013,.09,abs(r.x+.941))*smoothstep(.07,.61,r.y+.55);
+ col+=white*(1.36*strip+1.77*soft(.0,.024,abs(r.x-.83))*soft(.27,.74,abs(r.y)));
+ return col+sun*(.27*pow(max(0.,-r.z),8.)+6.8*pow(max(0.,dot(r,normalize(vec3(-.93,.24,-.12)))),87.));
 }
-
 // Profile of revolution. Joined quadrics give a low, rounded belly and an
 // almost straight taper at the lip. Each wall gets a separate pair of hits.
 const float shoulder=.36, taper=.755, lipRadius=.735;
@@ -55,8 +80,8 @@ vec2 section(vec3 o,vec3 d,float radius2,float k,float slope,float lo,float hi){
  return vec2(max(h.x,min(v.x,v.y)),min(h.y,max(v.x,v.y)));
 }
 vec2 bowl(vec3 o,vec3 d,float inside){
- float r=1.-inside*.034;
- vec2 h=section(o,d,r,1.479+inside*.24,0.,-1.,0.);
+ float r=1.-inside*.025;
+ vec2 h=section(o,d,r,1.273+inside*.155,0.,-1.,0.);
  vec2 a=section(o,d,r,taper,0.,0.,shoulder);
  vec2 b=section(o,d,r+taper*shoulder*shoulder,0.,taper*shoulder,shoulder,rim);
  if(h.x>h.y)h=vec2(40.,-40.);
@@ -65,7 +90,7 @@ vec2 bowl(vec3 o,vec3 d,float inside){
  return h;
 }
 vec3 bowlNormal(vec3 p){
- return normalize(vec3(p.x,p.y<0.?1.479*p.y:taper*min(p.y,shoulder),p.z));
+ return normalize(vec3(p.x,p.y<0.?1.273*p.y:taper*min(p.y,shoulder),p.z));
 }
 float band(float u,float w){return soft(w*.53,w+px*.46,abs(u));}
 
@@ -73,7 +98,7 @@ float band(float u,float w){return soft(w*.53,w+px*.46,abs(u));}
 vec3 stemware(vec3 o,vec3 d,vec3 bg){
  float t=-dot(o.xz,d.xz)/dot(d.xz,d.xz);
  vec3 p=o+d*t;
- if(p.y>-.655||p.y<base-.54)return bg;
+ if(p.y>-.735||p.y<base-.54)return bg;
  vec3 col=bg;
  float lean=max(.068,abs(d.y));
  if(p.y<base+.54){
@@ -108,10 +133,10 @@ vec3 stemware(vec3 o,vec3 d,vec3 bg){
   c*=1.-.57*band((r-.751)*normalScale,.007)*sat(dot(q.xz,-d.xz)*1.46);
   col=mix(col,c,coverage);
  }
- if(p.y>base+.032&&p.y<-.71){
+ if(p.y>base+.032&&p.y<-.79){
   float bottom=max(0.,p.y-base-.037);
-  float top=max(0.,-.793-p.y);
-  float neck=.061+.014*sq(p.y+1.54)+.190*exp(-9.*top)+.156*exp(-12.*bottom);
+  float top=max(0.,-.862-p.y);
+  float neck=.049+.011*sq(p.y+1.54)+.188*exp(-9.8*top)+.156*exp(-12.*bottom);
   float u=length(p.xz)/neck*sign(p.x);
   float aa=clamp(px/neck,.02,.65);
   vec3 c=view(uv-vec2(.17*u,.13*(1.-u*u)));
@@ -133,9 +158,9 @@ vec3 stemware(vec3 o,vec3 d,vec3 bg){
 // A half wheel of orange, cut along the diameter, pressed against the inside wall.
 // Intersect the two end caps, the rind and the cut plane separately.
 vec4 citrus(vec3 o,vec3 d,float side,out float distanceToFruit){
- float radius=.536;
- o-=vec3(side*.434,.017,.605);
- mat2 turn=rot(side*.331),lean=rot(.102),cut=rot(-side*(side>0.?.70:.79));
+ float radius=.562+.044*side;
+ o-=vec3(side*(.412+.019*side),.019+.083*side+.055*drift*side,.589);
+ mat2 turn=rot(side*(.322+.133*side)+.121*drift),lean=rot(.102),cut=rot(-side*(side>0.?1.015:.647));
  o.xz=turn*o.xz;d.xz=turn*d.xz;
  o.yz=lean*o.yz;d.yz=lean*d.yz;
  o.xy=cut*o.xy;d.xy=cut*d.xy;
@@ -193,25 +218,26 @@ void needle(inout vec4 sprig,inout float near,vec3 o,vec3 d,vec3 root,vec3 tip,f
 vec4 rosemary(vec3 o,vec3 d,float side,out float near){
  near=40.;
  vec4 sprig=vec4(0.);
- float spin=side*(.427+.047*wave);
- vec3 basePt=vec3(side*.167,.16,.061);
+ float spin=side*(.394+.081*side+.079*wave);
+ vec3 basePt=vec3(side*.149,.114-.085*side,-.147);
  vec3 trunk=vec3(spin,1.072,-.115*side);
  needle(sprig,near,o,d,basePt,basePt+trunk*1.035,.023,.5);
- for(int i=0;i<15;i++){
+ for(int i=0;i<18;i++){
   float a=float(i);
-  float f=.160+.05*a, phase=a*2.40+side*1.534;
+  float f=.111+.049*a, phase=a*2.40+side*1.534;
   vec3 p=basePt+trunk*f;
-  float h=.224+.186*hash(vec2(a,side))-.046*f;
+  float h=.216+.169*hash(vec2(a,side))-.046*f;
   vec3 dir=vec3(spin*h+cos(phase)*(.226+.087*sin(phase)),h,sin(phase)*.209);
-  needle(sprig,near,o,d,p,p+dir,.014+.012*abs(cos(phase)),phase*1.3);
+  needle(sprig,near,o,d,p,p+dir,.016+.015*abs(cos(phase)),phase*1.3);
  }
  return sprig;
 }
 
-// Ray-box intersection in individual ice coordinates. Rounded, wavy faces
-// pick up the reflected sky and refract the coloured light in the drink.
+// Rounded ice in object space. Intersect the bounding box, then march just
+// the fillet. Surface normals are transformed back into the glass frame.
 void ice(inout vec3 col,inout float depth,vec3 o,vec3 d,vec3 center,float w,float angle,vec3 up,float level){
  o-=center;
+ vec3 incoming=d;
  mat2 xy=rot(angle),xz=rot(.77*angle),yz=rot(.41+angle*.29);
  float h=dot(o+center,up)-level,dy=dot(d,up);
  o.xy=xy*o.xy;d.xy=xy*d.xy;o.xz=xz*o.xz;d.xz=xz*d.xz;o.yz=yz*o.yz;d.yz=yz*d.yz;
@@ -220,29 +246,36 @@ void ice(inout vec3 col,inout float depth,vec3 o,vec3 d,vec3 center,float w,floa
  float t=max(max(t1.x,t1.y),t1.z),end=min(t2.x,min(t2.y,t2.z));
  if(t>=end||t>depth||t<0.)return;
  vec3 p=(o+t*d)/w;
- vec3 q=abs(p);
- float bevel=max(min(q.x,q.y),min(q.z,max(q.x,q.y)));
- float fillet=length(max(q-.775,vec3(0.)));
- if(fillet>.287)return;
- float n=noise(p.xy*3.+p.z*3.)*.24+noise(p.xz*12.+p.y*5.)*.09;
- float chip=noise(6.*p.xy+p.z*4.)*.077;
- fillet+=chip*.46;
- vec3 normal=normalize(sign(p)*max(q-.775,vec3(0.))+.021*sin(7.*p.zxy+1.4*p)+.018*vec3(n,1.-n,n));
- vec3 r=reflect(d,normal);
- float F=pow(sat(1.-abs(dot(normal,d))),3.);
- float bright=smoothstep(-.126,.064,h+t*dy);
- vec3 refracted=texture(liqueur,.5+clamp((p.xy*.229+p.z*.115)+r.xy*.113,vec2(-.469),vec2(.469))).rgb;
- vec3 c=mix(col,refracted,.43);
- c=mix(c,mix(vec3(.60,.25,.069),view(uv+.18*r.xy),.85),.12+.645*bright);
- c*=.76+.22*noise(4.*p.xy+5.*p.z);
+ for(int j=0;j<4;j++){
+   float delta=length(max(abs(p)-.74,vec3(0.)))-.26;
+   if(delta<.003)break;
+   t+=delta*w;
+   p+=d*delta;
+ }
+ if(t>=end || t>depth || length(max(abs(p)-.74,vec3(0.)))>.276)return;
+ vec2 domain=p.xy+.55*p.z;
+ vec2 rough=textureLod(ripples,domain*.074,1.3).rg-.5;
+ vec3 n=normalize(sign(p)*max(abs(p)-.74,vec3(0.))+.022*sin(5.*p.zxy+1.6*p)+.074*rough.xyx);
+ n.yz=n.yz*yz;n.xz=n.xz*xz;n.xy=n.xy*xy;
+ vec3 r=reflect(incoming,n);
+ float fresnel=pow(1.-sat(abs(dot(n,incoming))),3.);
+ float clear=smoothstep(-.085,.032,h+t*dy);
+ float thickness=(end-t)/w;
  vec3 env=sky(r);
- c+=env*(F*.51+.057+bright*.087)+white*bright*.095;
- c+=white*pow(max(0.,dot(normalize(vec3(.32,.87,.31)),r)),8.)*.77;
- c+=white*(.34*soft(.0,.044,abs(bevel+chip-.877))+.65*soft(.0,.031,abs(bevel+chip-.963)))*(.48+.58*r.y);
- c*=1.-.223*band(bevel+chip-.809,.053);
- c+=white*(.5*pow(n*3.,5.)+.094*band(n-.157,.011)*bright);
- float opacity=(1.-smoothstep(.248,.299,fillet))*(.48+bright*.483);
- col=mix(col,c,opacity);
+ vec2 st=.5+.289*domain+.136*r.xy;
+ vec3 inner=textureLod(liqueur,clamp(st,.012,.987),1.32).rgb;
+ vec3 c=mix(col,inner,.34)*vec3(1.,.838,.71);
+ vec3 scenery=view(uv+.27*refract(incoming,n,.76).xy);
+ vec3 cold=mix(scenery,vec3(.475,.615,.717),.529)+.21*inner;
+ c=mix(c,cold,.79*clear);
+ c*=.68+.26*noise(p.xz*2.5+p.y)+.09*rough.y;
+ c+=env*(.084+.127*clear+.45*fresnel);
+ c+=sun*.56*pow(sat(dot(r,normalize(vec3(-.48,.69,.41)))),19.);
+ c+=white*.41*pow(sat(1.-thickness*.43),6.);
+ float fracture=noise(7.*domain+rough*.23)+.152*noise(24.*p.xz);
+ c+=white*(.21*band(fracture-.49,.022)+.41*smoothstep(.78,1.12,fracture))*sat(1.2-.21*thickness);
+ c*=1.-.19*band(fracture-.43,.048);
+ col=mix(col,c,.55+.43*clear);
  depth=t;
 }
 // Carbonation follows gravity. The finer droplets stay attached to the glass wall.
@@ -259,9 +292,9 @@ vec3 bubbles(vec3 c,vec2 p,float side,float cover){
  float shadow,dark,shade;
  vec2 f=p+vec2(.013*sin(1.8*seconds+9.*p.y),-seconds*.136);
  float foam=bead(f*4.68,side,.54,.173,shadow)+bead((p-vec2(0.,seconds*.233))*9.,2.08,.65,.155,dark);
- float drops=bead(p*7.7,side*1.51,.62,.175,shade);
+ float drops=bead(p*15.2,side*1.51,.89,.13,shade);
  c*=1.-.37*shade-.23*(shadow+dark)*cover;
- return c+white*(.51*drops+.82*foam*cover);
+ return c+white*(.33*drops+.54*foam*cover);
 }
 
 // Optical path through the liqueur. The absorption length and the refracted
@@ -271,49 +304,59 @@ vec3 contents(vec3 p,vec3 dir,vec3 normal,float len,float side,bool surface){
  vec2 st=vec2(.5,.51)+vec2(.477,.532)*q.xy;
  st.x+=.083*side+.043*sin(3.76*q.y+.73*side);
  st.x=side>0.?st.x:1.-st.x;
- st.y+=side*.092+.015*wave;
+ st.y+=side*.113+.041*wave+side*.11*q.x;
+ st+=.079*drift*vec2(q.y,-q.x);
  vec3 scattering=texture(liqueur,clamp(st,vec2(.008),vec2(.992))).rgb;
  vec3 through=view(uv+dir.xy*.206+normal.xy*.19);
  vec3 absorption=exp(-vec3(.194,1.85,6.03)*max(.0,len));
  vec3 trans=absorption*(vec3(.94,.38,.26)+through*.58);
  float focus=pow(sat(1.-abs(q.x+.44)),4.);
  float rimLight=pow(sat(1.-abs(length(q.xy)-.82)),8.);
- vec3 color=mix(trans,scattering*vec3(1.09,.973,.789),.734);
+ vec3 color=mix(trans,scattering*vec3(1.04,.991,.853),.673);
  color+=vec3(.064,.155,.021)*focus+vec3(.18,.134,.02)*rimLight;
- color*=.754+.249*smoothstep(-.83,-.22,p.y);
+ color*=.638+.367*smoothstep(-.83,-.22,p.y);
  color+=sun*.46*pow(sat(1.-abs(len-.13)),14.);
  if(surface){
-  float caustic=noise(p.xz*12.+seconds*.24);
+  vec2 facet=textureLod(ripples,p.xz*.34+vec2(seconds*.12,seconds*.053),1.5).rg-.5;
+  float caustic=smoothstep(.12,.41,facet.y+.48*facet.x);
   color=mix(color,vec3(1.,.55,.074),.28);
-  color+=sun*(.16*caustic+.38*pow(abs(sin(p.x*11.+p.z*18.+seconds*.62)),23.));
+  color+=sun*(.55*caustic+.15*pow(abs(sin(p.x*11.+p.z*18.+seconds*.62)),23.));
  }
  return color;
 }
 
 vec3 renderGlass(vec3 o,vec3 d,float side,vec3 bg){
- // The feet pivot on the table until the toast lifts the glasses.
- float rest=.207+.013*sin(seconds*1.39+side);
- float angle=side*mix(rest,.252,toast)-.072*tilt.x*(1.-toast);
+ // The two stems have different pickup and landing times. The angle follows
+ // the lift, so the lower lip of the foot never swings through the table.
+ float delay=side<0.?0.:.147;
+ float carry=smoothstep(.04+delay,1.06+delay,cue)*soft(2.18+delay,3.24+delay,cue);
+ float arc=carry*(1.-carry);
+ float rock=.016*wave*carry;
+ float angle=side*(.154*carry+.117*toast+rock+.031*drift*carry)-.043*tilt.x*lift*(1.-rise);
  float extent=sqrt(sq(cos(angle))+sq(sin(angle))/taper);
- float centerX=side*(extent+(.049+.010*cos(seconds*1.28))*(1.-toast))+.183*tilt.x*(1.-toast);
- float centerY=-2.025-base*cos(angle)+.765*abs(sin(angle))+.133*toast+.079*lift+.022*tilt.y;
- float zOffset=.024*side*(1.-toast);
+ float gap=.191+.017*side;
+ float centerX=side*(extent-.0038*toast+gap*(1.-toast)+arc*.29)+.048*tilt.x*(1.-rise);
+ float plane=-1.927;
+ float aboveTable=.24*carry+.065*side*arc+.081*lift*(1.-rise);
+ float centerY=plane-base*cos(angle)+.766*abs(sin(angle))+aboveTable;
+ float zOffset=(-.199*side)*(1.-toast)+side*arc*.26;
  vec3 center=vec3(centerX,centerY,zOffset);
  vec3 foot=center+vec3(-base*sin(angle),base*cos(angle),0.);
- vec3 floorPoint=o+d*((-2.02-o.y)/d.y)-foot;
- vec2 shadowPos=floorPoint.xz;
- vec2 offset=vec2(-.74*side,0.);
- float contact=soft(.0,.48,length((shadowPos-offset)*vec2(.87,1.)));
- float shade=soft(.0,1.07,length((shadowPos-offset*.31)*vec2(.75,1.04)));
- float caustic=soft(.0,.85,length(shadowPos-vec2(.59,.145)));
- vec2 pool=shadowPos-vec2(.58,.18);
- float halo=length(pool*vec2(.82,1.3));
- float tail=soft(.0,1.,length((shadowPos-vec2(.61,.33))*vec2(.59,1.29)));
- float floorMask=smoothstep(.0,.25,abs(o.x-.183*tilt.x*(1.-toast)))*soft(2.72,3.,abs(o.x));
- caustic*=floorMask;
- bg*=1.-(.21*shade+.42*contact+.084*tail)*(1.-.71*toast)*floorMask;
- bg*=mix(vec3(1.),vec3(.98,.67,.46),caustic);
- bg+=vec3(.24,.069,.005)*caustic+sun*.139*band(halo-.652,.12)*caustic;
+ vec3 floorPoint=o+d*((plane-o.y)/d.y)-foot;
+ vec2 q=floorPoint.xz;
+ float r=length(q);
+ float touch=exp(-8.2*aboveTable);
+ float contact=soft(.70,.806+aboveTable,r);
+ float shade=soft(.0,1.16,length((q-vec2(.22,.065))*vec2(.77,.94)));
+ vec2 pool=rot(-.34)*(q-vec2(.63,.24));
+ float halo=length(pool*vec2(.86,1.35));
+ float tail=soft(.0,1.16,length(pool*vec2(.51,1.1)));
+ float floorMask=smoothstep(.0,.19,abs(o.x))*soft(2.86,3.2,abs(o.x));
+ float sunspot=soft(.08,1.11,halo)*floorMask;
+ bg*=1.-(.41*shade+touch*(.43*contact+.21*band(r-.748,.055))+.13*tail)*(1.-.52*carry)*floorMask;
+ bg*=mix(vec3(1.),vec3(1.,.75,.54),sunspot);
+ bg+=vec3(.265,.093,.003)*sunspot+sun*.24*band(halo-.65,.075)*tail*floorMask;
+ bg+=sun*(.53*band(r-.699,.028)+.38*band(r-.806,.023))*touch*sat(.52+q.x*.6);
  o-=center;
  mat2 spin=rot(-angle);
  o.xy=spin*o.xy;d.xy=spin*d.xy;
@@ -340,9 +383,11 @@ vec3 renderGlass(vec3 o,vec3 d,float side,vec3 bg){
  vec3 refl=sky(reflect(d,n)),backRefl=sky(reflect(d,-backN));
  vec3 col=view(uv-.014*n.xy+.015*backN.xy);
  col=col*vec3(.968,.955,.94)+backRefl*.105;
- float shake=side*wave;
- vec3 up=normalize(vec3(sin(angle)+.093*shake,cos(angle),.017*sin(seconds*2.+side)+shake*.057));
- float level=.650+.012*sin(seconds*2.03+side)+(.006+.022*abs(wave))*sin(front.x*8.+seconds*3.)+.007*cos(front.z*10.+seconds*1.7);
+ float shake=side*wave*(1.+.09*side)+.06*landing;
+ vec3 up=normalize(vec3(sin(angle)+.175*shake,cos(angle),.017*sin(seconds*2.+side)+shake*.057));
+ vec2 flow=textureLod(ripples,front.xz*.31+vec2(seconds*.07,seconds*.049),1.52).rg-.5;
+ float level=.559+.024*side+.055*shake*(sq(front.x)-.28)*side+.006*sin(seconds*2.03+side)+(.003+.037*abs(wave))*sin(front.x*8.+seconds*3.)+.005*cos(front.z*10.+seconds*1.7)
+     +(.009+.043*abs(wave))*flow.x+.041*landing;
  vec3 glassDir=opening?d:refract(d,n,.66);
  vec2 inside=bowl(front,glassDir,1.);
  vec3 entry=front+max(inside.x,0.)*glassDir;
@@ -377,13 +422,13 @@ vec3 renderGlass(vec3 o,vec3 d,float side,vec3 bg){
    col=mix(col,herb.rgb*mix(vec3(1.2,.63,.22),white,smoothstep(-.13,.04,sub)),herb.a*smoothstep(-.28,.02,sub)*.995);
    if(sub>0.)depth=herbT-hit.x+.19;
   }
-  if(sp.y>-.21){
-   float twist=.048*sin(1.4*seconds+side)+.193*shake;
-   float bob=.017*sin(seconds*1.48+side)+.042*shake;
-   ice(col,depth,origin,ray,vec3(.286*side,.631+bob,-.27),.201,2.11*side+twist,up,level);
-   ice(col,depth,origin,ray,vec3(-.242*side,.672-bob,-.129),.209,-1.16*side+twist,up,level);
+  if(sp.y>-.28){
+   float twist=.048*sin(1.4*seconds+side)+.334*drift*side;
+   float bob=.017*sin(seconds*1.48+side)+.112*side*drift;
+   ice(col,depth,origin,ray,vec3(.286*side+.061*drift,.567+bob,-.262),.201,1.74*side-.28+twist,up,level);
+   ice(col,depth,origin,ray,vec3(-.242*side+.093*drift,.553-bob,-.214),.253,-1.16*side+twist,up,level);
    ice(col,depth,origin,ray,vec3(-.443*side,.316+bob,.34),.262,1.17*side-twist,up,level);
-   ice(col,depth,origin,ray,vec3(-.148*side,.591+bob,.387),.255,(side<0.?-.57:.59)+twist,up,level);
+   ice(col,depth,origin,ray,vec3(-.148*side-.071*drift,.511+bob,.387),.249,(side<0.?-.39:.947)+twist,up,level);
   }
   float td=40.;
   vec4 slice=citrus(origin,ray,side,td);
@@ -393,25 +438,45 @@ vec3 renderGlass(vec3 o,vec3 d,float side,vec3 bg){
   if(!opening){
    col=bubbles(col,vec2(atan(n.x,n.z),front.y),side,smoothstep(.0,.1,liquid));
    col*=1.-.36*band(above-.001,.016);
-   col+=sun*.46*band(above+.013,.009);
+   col+=sun*.54*band(above+.013,.009)+white*.39*band(above-.016,.005);
   }
  }else{
    col=mix(col,view(uv-.043*n.xy)*.44+refl*.21,.74);
  }
  if(!opening){
-   float u=atan(n.x,n.z)-tilt.x*.235+.024*sin(front.y*2.);
+   float u=atan(n.x,n.z)-yaw*.75+angle*.17+.024*sin(front.y*2.);
 
    float h=front.y;
-   float strip=.74*band(u+.839,.068)*smoothstep(-.41,.41,h)
-     +.62*band(u+.955,.015)*smoothstep(-.53,.60,h)
-     +.89*band(u-1.205,.037)*soft(.16,.61,abs(h-.20))
-     +.62*band(u-1.018,.021)*smoothstep(.1,.75,h);
-   col=mix(col,refl,fresnel*.86);
+   float strip=.65*band(u+.85,.047)*smoothstep(-.39,.48,h)
+     +.67*band(u+.936,.012)*smoothstep(-.61,.66,h)
+     +.76*band(u-1.162,.030)*soft(.11,.58,abs(h-.14))
+     +.45*band(u-1.018,.016)*smoothstep(.1,.75,h);
+   col=mix(col,refl,fresnel*.79);
+   col*=1.-.31*band(u+.72,.043)*smoothstep(.0,.81,h);
    col=mix(col,white,strip);
    col+=vec3(.96,.86,.72)*.46*band(facing-.176,.069)*sat(.57+.5*cos(6.*h+u));
-   col*=1.-.21*band(facing-.263,.047);
-   col+=sun*.94*pow(max(0.,dot(n,normalize(vec3(-.58,.215,.791)))),620.);
-   col+=.129*white*band(u+.72,.23)*smoothstep(-.28,.97,h);
+   col*=1.-.25*band(facing-.263,.047);
+   col+=sun*.92*pow(max(0.,dot(n,normalize(vec3(-.58,.215,.791)))),620.);
+   col+=.119*white*band(u+.72,.23)*smoothstep(-.28,.97,h);
+   // Blender's droplet atlas carries premultiplied tangent normals and coverage.
+   // Tiny caps invert the background and reflect the window on the opposite side.
+   vec2 dewUV=vec2(.5+atan(n.x,n.z)*.226,.476+h*.482);
+   if(side>0.)dewUV=vec2(1.-dewUV.x,dewUV.y+.047);
+   vec3 cap=textureLod(dew,dewUV,max(.0,log2(px*325./max(.3,facing)))).rgb;
+   float coverage=cap.b*soft(.52,1.,h)*smoothstep(-.85,-.54,h);
+   if(coverage>.012){
+     vec2 slope=(cap.rg/max(.001,cap.b)-.5)*2.;
+     slope.x*=side>0.?-1.:1.;
+     vec3 tangent=normalize(vec3(n.z,0.,-n.x));
+     vec3 drop=normalize(n*sqrt(max(.03,1.-dot(slope,slope)))+tangent*slope.x+cross(n,tangent)*slope.y);
+     vec3 spec=reflect(d,drop);
+     vec3 scene=view(uv-.12*slope);
+     vec3 lens=mix(scene,textureLod(liqueur,clamp(.5+.38*front.xy-.22*slope,.012,.988),1.1).rgb,smoothstep(.0,.1,liquid));
+     vec3 beadColor=mix(col,lens,.48)*(.7-.42*slope.y);
+     beadColor+=sky(spec)*(.15+.53*pow(1.-sat(dot(-d,drop)),4.));
+     beadColor+=white*(1.5*pow(sat(dot(spec,normalize(vec3(-.7,.61,.39)))),12.)+.64*smoothstep(.28,.84,-slope.y));
+     col=mix(col,beadColor,sat(coverage*1.38));
+   }
    if(!interior){
     vec3 glint=view(uv-.025*n.xy)*.58+refl*.24;
     col=mix(col,glint,.45+.35*sat(sin(5.*u)));
@@ -451,15 +516,37 @@ vec3 renderGlass(vec3 o,vec3 d,float side,vec3 bg){
 }
 void main(){
  uv=gl_FragCoord.xy/size;
- px=height/size.y;
- vec2 p=(uv-vec2(.522,.5))*vec2(size.x/size.y,1.)*height;
+ // Dolly in, ease into a short slow-motion shot, then glide back.
+ push=smoothstep(.075,1.52,cue)*soft(1.91,3.57,cue);
+ float lag=max(cue-1.246,0.);
+ float setDown=max(cue-3.21,0.);
+ landing=sin(19.*setDown)*exp(-4.6*setDown);
+ drift=.82*sin(8.83*lag)*exp(-1.59*lag)+.33*landing-.32*sin(5.1*cue)*push*soft(.94,1.28,cue);
+ rise=smoothstep(0.,.91,cue)*soft(2.41,3.53,cue);
+ impact=exp(-sq((cue-1.267)/.091));
+ yaw=tilt.x*.221*(1.-rise)+.123*push*sin((cue-1.242)*1.94);
+ float aspect=size.x/size.y;
+ float pitch=.145+tilt.y*.042*(1.-rise)-.069*push;
+ float restingScale=aspect<.84?min(.601,aspect*.815):min(.679,aspect*.65);
+ float anchor=(aspect<.84?.251:.234)+.433*restingScale;
+ magnify=mix(restingScale,min(1.33,aspect*(aspect<.84?1.27:1.01)),push);
+ px=height/(size.y*magnify);
+ vec2 p=(uv-vec2(.5,mix(anchor,.552,push)))*vec2(aspect,1.)*height/magnify;
+ p.y+=push*.877;
  vec3 bg=view(uv);
- float pitch=.148+tilt.y*.039;
- float yaw=tilt.x*.245*(1.-toast);
  vec3 o=vec3(p.x,p.y*cos(pitch),-p.y*sin(pitch));
- vec3 d=normalize(o+vec3(0.,-sin(pitch),-cos(pitch))*30.);
+ vec3 d=normalize(o+vec3(0.,-sin(pitch),-cos(pitch))*26.);
  o.xz=rot(yaw)*o.xz;d.xz=rot(yaw)*d.xz;
- if(abs(p.x)<3.05)bg=renderGlass(o,d,sign(p.x-.183*tilt.x*(1.-toast)),bg);
+ float mid=.048*tilt.x*(1.-rise);
+ if(abs(p.x)<3.24)bg=renderGlass(o,d,sign(p.x-mid),bg);
+ // A glancing reflection flares for a few frames when the bowls touch.
+ vec2 contact=p-vec2(.0,.874);
+ float flare=exp(-length(contact)*9.)+.42*exp(-length(contact*vec2(1.46,110.)));
+ bg+=impact*vec3(1.,.782,.496)*flare;
+ float vig=dot(uv-.5,uv-.5);
+ bg=(bg-.42)*1.062+.417;
+ bg*=1.-.31*vig;
+ bg+=vec3(-.035,.008,.042)*soft(.0,.44,bg.r);
  pixel=vec4(bg,1.);
 }
 `;

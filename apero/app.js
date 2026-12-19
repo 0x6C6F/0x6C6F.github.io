@@ -35,8 +35,6 @@ const portrait = (n, size = 36, status = false) =>
   `<span class="face" style="--size:${size}px;background-position:${((n % 4) * 100) / 3}% ${Math.floor(n / 4) * 50}%" aria-hidden="true">${status ? '<i></i>' : ''}</span>`;
 const roleLabels = ['Gastgeber', 'Snacks', 'Getränke'],
   roleDetails = ['', 'Chips & Knabbereien', 'Bier & alkoholfrei'];
-const ids = ['home', 'people', 'stats'],
-  navNames = ['Übersicht', 'Nachbarn', 'Statistik'];
 const dlg = $('dialog'),
   storageKey = 'apero.quartier.v1';
 let page = 0,
@@ -44,6 +42,7 @@ let page = 0,
   period = 30,
   draft,
   toastTimer,
+  statusTimer,
   saveError = false;
 function makeGroup(name, sample = false) {
   const g = { name, people: [], roles: [null, null, null], events: [], news: [], unread: false };
@@ -158,98 +157,111 @@ function toast(text) {
   $('#toast').classList.add('on');
   toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3300);
 }
-function celebrate() {
-  spritzScene.cheers();
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-    confetti({
-      particleCount: 92,
-      spread: 78,
-      startVelocity: 42,
-      origin: { y: 0.62 },
-      colors: ['#fa562e', '#f3b643', '#459d89', '#a89cf1'],
-      disableForReducedMotion: true,
-    });
-}
 function render() {
   const previous = document.activeElement;
   const focusedAction = previous.dataset.act;
   const cursor = previous.matches('.scrub');
   clean();
   save();
-  $('main').classList.remove('refresh');
-  $('header').innerHTML = `<div class="wrap bar">
- ${btn('nav:0', '<img src="assets/mark.svg" alt=""><span>Apéro!</span>', 'brand', 'Apéro – Startseite')}
- ${btn('region', ico('MapPin', 18) + '<span>' + esc(g.name) + '</span>' + ico('ChevronDown', 15), 'region', g.name + ' – Region wechseln')}
- <nav aria-label="Hauptnavigation">${navNames.map((name, i) => btn('nav:' + i, ico(['House', 'Users', 'ChartColumn'][i], 19) + name, page === i ? 'current' : '')).join('')}</nav>
- <div class="account">
- ${btn('news', ico('Bell', 22) + (g.unread ? '<i></i>' : ''), 'bell', 'Benachrichtigungen')}
- ${btn('person:0', portrait(db.me.pic, 37) + '<span>' + esc(db.me.name) + '</span>' + ico('ChevronDown', 15), 'profile', 'Mein Profil – ' + db.me.name)}</div></div>`;
-  $('main').innerHTML = [overview, neighbours, stats][page]();
-  spritzScene.mount($('.hero'));
+  document.body.classList.toggle('home', page === 0);
+  $('header').innerHTML = `<div class="mast">
+  ${btn('nav:0', 'Apéro', 'wordmark', 'Apéro – Startseite')}
+  ${btn('region', ico('MapPin', 16) + '<span>' + esc(g.name) + '</span>', 'location', 'Region ' + esc(g.name) + ' wechseln')}
+  ${btn('menu', '<svg viewBox="0 0 26 26" width="26" height="26" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9h20M3 17h20"/></svg>', 'menuButton', 'Menü')}
+  </div>`;
+  // Keep the canvas and video mounted when a status changes during the shot.
+  if (page === 0 && $('.shore')) {
+    updateSignal();
+  } else {
+    $('main').innerHTML = [shore, neighbours, stats, plan][page]();
+    spritzScene.mount($('.shore'));
+    if (!page) updateSignal();
+  }
   const scrub = $('.scrub');
   if (scrub) {
     scrub.value = probeTime ? Math.round((probeTime - Number(scrub.dataset.time)) / minute) : 0;
     showTime(scrub);
   } else probeTime = null;
-  $('nav .current').setAttribute('aria-current', 'page');
-  document
-    .querySelectorAll('.segments button')
-    .forEach((b) => b.setAttribute('aria-pressed', b.classList.contains('selected')));
-  $('footer').innerHTML =
-    `<div>${btn('info', ico('Info', 15) + (saveError ? 'Speichern nicht verfügbar' : 'Lokale Demo'), 'footlink')}<span>·</span>${btn('reset', 'Demo zurücksetzen', 'footlink')}</div>${btn('licenses', 'Bild- & Lizenzhinweise', 'footlink')}`;
-  const actions = focusedAction
-    ? Array.from(
-        document.querySelectorAll('header [data-act],main [data-act],footer [data-act]'),
-      ).filter((b) => b.dataset.act === focusedAction)
-    : [];
-  if (cursor || focusedAction || previous.matches('.clinkButton')) {
+  $('footer').innerHTML = page
+    ? btn('nav:0', ico('ChevronLeft', 16) + 'Zurück zum See', 'footlink') +
+      btn('info', 'Lokale Demo', 'footlink')
+    : '';
+  if (cursor || focusedAction) {
     const next = cursor
       ? scrub
-      : previous.matches('.clinkButton')
-        ? $('.clinkButton')
-        : actions.find((b) => b.className === previous.className) || actions[0];
-    (next || $('nav .current')).focus({ preventScroll: true });
+      : Array.from(document.querySelectorAll('header button,main button,footer button')).find(
+          (b) => b.dataset.act === focusedAction,
+        );
+    if (next && next !== previous) next.focus({ preventScroll: true });
   }
 }
-function overview() {
-  const ps = ready(),
-    me = active(find(0)),
-    host = find(g.roles[0]);
-  const intro = g.party
-    ? 'Jetzt <em>läuft’s!</em>'
-    : me
-      ? 'Du bisch <em>debii!</em>'
-      : 'Isch scho <em>Apéro?</em>';
-  const faces = ps
-    .slice(0, 5)
-    .map((p) => portrait(p.pic, 39))
-    .join('');
-  const summary = g.party
-    ? btn(
-        'person:' + host.id,
-        portrait(host.pic, 38) +
-          '<span>Bei ' +
-          esc(host.name) +
-          (host.place ? ' · ' + esc(host.place) : '') +
-          '</span>',
-        'hostLink',
-      )
-    : ps.length
-      ? `<span class="stack">${faces}</span><span><b>${ps.length} von ${people().length}</b> ${ps.length === 1 ? 'ist' : 'sind'} dabei</span>`
-      : '<span>Gib die erste Zusage für heute.</span>';
-  return `<section class="hero"><div class="heroText">
-  <div class="hello"><span>Hoi ${esc(db.me.name)}!</span></div>
-  <h1>${intro}</h1>
-  <div class="summary">${summary}</div>
-  <div class="actions">${btn('join:0', me ? ico('Check') + 'Bis ' + clock(find(0).end) + ' dabei' + ico('ChevronDown', 15) : '<span class="clink"></span>Bin dabei!', 'primary ts-button')}
-  ${g.party ? btn('end', ico('CircleStop', 18) + 'Beenden', 'secondary') : btn('flash', ico('Zap', 19) + 'Blitz-Apéro', 'secondary')}</div>
-  </div>
-  ${btn('quip', '<img src="assets/saluti.webp" alt="">', 'mascot', 'Was meint die Orange?')}
-  <div class="speech" role="status"></div>
-  </section>
-  <div class="columns ts-proof">${timeline(ps)}${assignments()}</div>`;
+function shore() {
+  return `<section class="shore" aria-label="Apéro am See">
+ <div class="invitation">
+ <h1>${btn('signal', '', 'signal')}</h1>
+ ${btn('nav:3', '', 'company')}
+ </div></section>`;
 }
-
+function updateSignal() {
+  const me = find(0),
+    on = active(me);
+  $('.company').setAttribute('aria-live', 'polite');
+  const others = ready().filter((p) => p.id !== 0);
+  const b = $('.signal');
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? 'Zusage zurücknehmen' : 'Für zwei Stunden zusagen';
+  b.innerHTML = on
+    ? ico('Check', 22) + 'Bis ' + clock(me.end) + ' dabei ' + ico('X', 17)
+    : '<span class="glasses" aria-hidden="true"></span>Ich bruuche en Apéro';
+  if (on) b.setAttribute('aria-label', 'Bis ' + clock(me.end) + ' dabei. Zusage zurücknehmen');
+  else b.removeAttribute('aria-label');
+  const count = others.length;
+  const host = find(g.roles[0]);
+  const text = g.party
+    ? 'Apéro bei ' + (host ? label(host) : 'dir')
+    : count === 1
+      ? label(others[0]) + ' hat auch Lust'
+      : count
+        ? count + ' haben auch Lust'
+        : on
+          ? 'Du hast den Anfang gemacht'
+          : 'Noch niemand dabei';
+  $('.company').innerHTML =
+    (count
+      ? '<span class="faces">' +
+        others
+          .slice(0, 4)
+          .map((p) => portrait(p.pic, 27))
+          .join('') +
+        '</span>'
+      : '') +
+    '<span>' +
+    text +
+    '</span>' +
+    ico('ChevronRight', 15);
+}
+function plan() {
+  const host = find(g.roles[0]);
+  return `<div class="pageTitle"><div><h1>Unser Apéro</h1><p>${g.party && host ? 'Bei ' + esc(host.name) + (host.place ? ' · ' + esc(host.place) : '') : esc(g.name) + ' · ' + ready().length + ' dabei'}</p></div>
+  ${g.party ? btn('end', ico('CircleStop', 17) + 'Beenden', 'primary') : btn('flash', ico('Zap', 17) + 'Blitz-Apéro', 'primary')}</div>
+  <div class="columns">${timeline(ready())}${assignments()}</div>`;
+}
+function menu() {
+  const actions = [
+    ['nav:0', 'House', 'Am See'],
+    ['nav:3', 'Wine', 'Unser Apéro'],
+    ['nav:1', 'Users', 'Nachbarn'],
+    ['nav:2', 'ChartColumn', 'Statistik'],
+    ['news', 'Bell', 'Neuigkeiten'],
+    ['person:0', 'CircleUserRound', 'Mein Profil'],
+    ['region', 'MapPin', 'Region wechseln'],
+  ];
+  modal(
+    'Apéro',
+    `<div class="menuItems">${actions.map(([act, icon, name]) => btn(act, ico(icon, 19) + name + (act === 'nav:' + page ? ico('Check', 16) : ''))).join('')}</div>
+ <div class="demoLinks">${btn('info', 'Lokale Demo')}${btn('licenses', 'Lizenzen')}${btn('reset', 'Zurücksetzen')}</div>`,
+  );
+}
 // The group can meet after the last arrival, until the first person leaves.
 function together(ps, t) {
   if (!ps.length) return 'Noch keine Zusagen';
@@ -435,7 +447,7 @@ function neighbours() {
       }
     </section>`;
   }
-  return `<div class="pageTitle painted"><div><h1>Die Runde.</h1><p>${esc(g.name)} · ${ps.length === 1 ? 'Nur du' : ps.length + ' Personen'} · ${present.length} dabei</p></div>${btn('new', ico('UserPlus') + 'Nachbar hinzufügen', 'primary ts-button')}</div>
+  return `<div class="pageTitle"><div><h1>Nachbarn</h1><p>${esc(g.name)} · ${ps.length === 1 ? 'Nur du' : ps.length + ' Personen'} · ${present.length} dabei</p></div>${btn('new', ico('UserPlus') + 'Nachbar hinzufügen', 'primary ts-button')}</div>
   <div class="cards">${group(present, 'Dabei')}${group(absent, 'Noch offen')}</div>`;
 }
 
@@ -449,7 +461,7 @@ function stats() {
     hosts.set(e.host, 1 + (hosts.get(e.host) || 0));
   });
   const top = [...hosts].sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const title = `<div class="pageTitle numbers"><div><h1>Die Abrechnung.</h1><p>${esc(g.name)} · Letzte ${period} Tage</p></div>
+  const title = `<div class="pageTitle"><div><h1>Statistik</h1><p>${esc(g.name)} · Letzte ${period} Tage</p></div>
     <div class="segments periods">${[7, 30, 90].map((x) => btn('period:' + x, x + ' Tage', x === period ? 'selected' : '')).join('')}</div></div>`;
   if (!n)
     return (
@@ -508,7 +520,7 @@ function done(text, party = false) {
   dlg.close();
   render();
   if (text) toast(text);
-  if (party) celebrate();
+  if (party && !page) spritzScene.cheers();
 }
 const full = (a, s, icon = '') => btn(a, (icon ? ico(icon) : '') + s, 'primary wide ts-button');
 function confirmDialog(title, sub, a, ok) {
@@ -623,7 +635,7 @@ function draw() {
   if (ps.length > 1 && draft.roles.every((v, i) => g.roles[i] === v))
     draft.roles = [draft.roles[1], draft.roles[0], ps.length > 2 ? draft.roles[2] : draft.roles[1]];
   modal(
-    'Schicksal ist ein Würfel.',
+    'Aufgaben verteilen',
     `<div class="draw">${draft.roles.map((id, i) => `<div class="role"><span class="art art${i}"></span><strong>${roleLabels[i]}</strong><span class="assignee">${portrait(find(id).pic, 32)}<span>${label(find(id))}</span></span></div>`).join('')}</div>${full('accept', 'Übernehmen', 'Check')}${btn('dice', ico('Dices', 18) + 'Noch einmal würfeln', 'plain wide')}`,
     ps.length < 3
       ? 'In kleinen Runden übernimmt eine Person mehrere Aufgaben.'
@@ -639,26 +651,6 @@ function setRoles(roles) {
       roles.map((id, i) => roleLabels[i] + ': ' + (find(id)?.name || 'offen')).join(' · '),
   );
 }
-const quips = [
-  'Vitamin C wie Cheers!',
-  'Nur eis. Pro Hand.',
-  'Ich fahr. Ich kann rollen.',
-  'Durst ist auch ein Gefühl.',
-  'Ich bin ganz Ohr. Also Schale.',
-  'Wer hat mich ausgepresst?',
-];
-let joke = 0,
-  bubbleTimer;
-function quip() {
-  const bubble = $('.speech');
-  clearTimeout(bubbleTimer);
-  bubble.textContent = quips[joke++ % quips.length];
-  bubbleTimer = setTimeout(() => {
-    bubble.textContent = '';
-  }, 3000);
-  spritzScene.cheers();
-}
-
 function action(value) {
   const [a, num, extra] = value.split(':'),
     i = Number(num);
@@ -667,12 +659,31 @@ function action(value) {
       page = i;
       dlg.close();
       render();
-      $('nav .current').focus({ preventScroll: true });
+      $('.wordmark').focus({ preventScroll: true });
       scrollTo(0, 0);
       break;
-    case 'quip':
-      quip();
+    case 'menu':
+      menu();
       break;
+    case 'signal': {
+      const on = !active(find(0));
+      setTime(0, on ? 2 : 0, 0);
+      clean();
+      save();
+      updateSignal();
+      if (on) spritzScene.cheers();
+      const company = $('.company');
+      clearTimeout(statusTimer);
+      company.textContent = saveError
+        ? 'Speichern nicht möglich'
+        : on
+          ? 'Lokale Demo · Nur auf diesem Gerät sichtbar'
+          : 'Zusage zurückgenommen';
+      statusTimer = setTimeout(() => {
+        if (company.isConnected) updateSignal();
+      }, 3100);
+      break;
+    }
     case 'now':
       resetTime();
       break;
@@ -809,7 +820,7 @@ function action(value) {
     case 'news':
       g.unread = false;
       save();
-      $('.bell i')?.remove();
+
       modal(
         'Benachrichtigungen',
         '<div class="news">' +
@@ -837,14 +848,14 @@ function action(value) {
       modal(
         'Lokale Demo',
         full('close', 'Verstanden'),
-        'Alle Personen und die anfänglichen Apéros sind erfunden. Änderungen bleiben in diesem Browser. Ziehe „Jetzt“ auf der Zeitleiste, um eine Uhrzeit zu prüfen. Unter „Nachbarn“ kannst du für jede Person zu- und absagen. Ein Blitz-Apéro startet eine Runde und zählt für die Statistik. Es werden keine Nachrichten versendet.',
+        'Mit einem Tipp auf den Apéro-Knopf bist du für zwei Stunden dabei. Ein zweiter Tipp nimmt die Zusage zurück. Die Beispieldaten sind erfunden. Änderungen bleiben in diesem Browser. Ziehe „Jetzt“ auf der Zeitleiste, um eine Uhrzeit zu prüfen. Unter „Nachbarn“ kannst du für jede Person zu- und absagen. Ein Blitz-Apéro startet eine Runde und zählt für die Statistik. Es werden keine Nachrichten versendet.',
       );
       break;
     case 'licenses':
       modal(
         'Bild- & Lizenzhinweise',
-        '<a href="assets/Lizenzen.txt" target="_blank" rel="noopener">Open-Source-Lizenzen anzeigen</a> · <a href="assets/OFL.txt" target="_blank" rel="noopener">Public Sans</a> · <a href="assets/caveat-OFL.txt" target="_blank" rel="noopener">Caveat</a> · <a href="assets/anton-OFL.txt" target="_blank" rel="noopener">Anton</a> · <a href="assets/bricolage-grotesque-OFL.txt" target="_blank" rel="noopener">Bricolage Grotesque</a>',
-        'Illustrationen und fiktive Porträts wurden mit KI erstellt. Schriften von Public Sans, Caveat, Anton und Bricolage Grotesque, Symbole von Lucide, Konfetti von canvas-confetti.',
+        '<a href="assets/Lizenzen.txt" target="_blank" rel="noopener">Open-Source-Lizenzen anzeigen</a> · <a href="assets/OFL.txt" target="_blank" rel="noopener">Public Sans</a>',
+        'Illustrationen und fiktive Porträts wurden mit KI erstellt. Schriften von Public Sans und Fraunces, Symbole von Lucide.',
       );
       break;
     case 'reset':
@@ -897,7 +908,7 @@ document.addEventListener('submit', (e) => {
     db.groups.push(makeGroup(name));
     db.index = db.groups.length - 1;
     g = db.groups[db.index];
-    page = 1;
+    page = 0;
     done('Region erstellt');
   }
 });
@@ -907,8 +918,9 @@ function refresh() {
       done('Eine Zusage ist abgelaufen.');
     else if ($('#summary')) updateTime();
   } else if (!document.hidden) {
+    if (!page && !people().some((p) => p.end && p.end <= now())) return;
     render();
-    $('main').classList.add('refresh');
+    if (page) $('main').classList.add('refresh');
   }
 }
 window.addEventListener('storage', (e) => {
